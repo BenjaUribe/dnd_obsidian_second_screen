@@ -1,6 +1,7 @@
+import fs from 'fs';
 import http from 'http';
 import path from 'path';
-import express, { Request, Response } from 'express';
+import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -13,6 +14,59 @@ dotenv.config();
 
 const PORT = Number(process.env.PORT || 3001);
 const VAULT_PATH = process.env.VAULT_PATH || 'C:/Users/baua2/Documents/DnD';
+const DM_PIN = (process.env.DM_PIN || '1234').trim();
+
+interface StoredDmMessage {
+  id: string;
+  role: 'player' | 'dm' | 'error' | 'system';
+  content: string;
+  timestamp: string;
+}
+
+interface StoredDmSuggestion {
+  id: string;
+  playerName: string;
+  text: string;
+  timestamp: string;
+}
+
+const MAX_DM_HISTORY = 200;
+const MAX_DM_SUGGESTIONS = 50;
+let dmHistory: StoredDmMessage[] = [];
+let dmSuggestions: StoredDmSuggestion[] = [];
+
+function nowTimeLabel(): string {
+  return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function pushDmHistory(msg: StoredDmMessage): void {
+  dmHistory.push(msg);
+  if (dmHistory.length > MAX_DM_HISTORY) {
+    dmHistory = dmHistory.slice(-MAX_DM_HISTORY);
+  }
+}
+
+function extractRequestPin(req: Request): string {
+  const headerPin = req.headers['x-dm-pin'];
+  if (typeof headerPin === 'string') return headerPin.trim();
+  if (Array.isArray(headerPin) && headerPin[0]) return headerPin[0].trim();
+  if (req.body && typeof req.body.pin === 'string') return req.body.pin.trim();
+  return '';
+}
+
+function isAuthorizedDm(req: Request): boolean {
+  return extractRequestPin(req) === DM_PIN;
+}
+
+function requireDmPin(req: Request, res: Response, next: NextFunction): void {
+  if (!isAuthorizedDm(req)) {
+    res.status(401).json({
+      error: 'PIN de DM requerido o incorrecto. Desbloquea el modo DM en la barra superior.',
+    });
+    return;
+  }
+  next();
+}
 
 const app = express();
 app.use(cors());
@@ -58,6 +112,13 @@ app.get('/api/vault', (req: Request, res: Response) => {
       : undefined;
 
   const prevCampaign = vaultWatcher.getActiveCampaign();
+  if (requestedCampaign && requestedCampaign !== prevCampaign && !isAuthorizedDm(req)) {
+    res.status(401).json({
+      error: 'Solo el DM (con PIN) puede cambiar la campaña activa para la mesa.',
+    });
+    return;
+  }
+
   const state = requestedCampaign
     ? vaultWatcher.setActiveCampaign(requestedCampaign)
     : vaultWatcher.getState();
@@ -65,6 +126,10 @@ app.get('/api/vault', (req: Request, res: Response) => {
   agyRunner.setActiveCampaign(state.activeCampaign);
 
   if (requestedCampaign && state.activeCampaign !== prevCampaign) {
+    dmHistory = [];
+    dmSuggestions = [];
+    broadcastDmControl({ type: 'dm-reset' });
+    broadcastDmControl({ type: 'dm-suggestion-clear' });
     broadcastVaultState(state, 'campaign-switch', `Campañas/${state.activeCampaign}`);
   }
 
@@ -155,7 +220,16 @@ function broadcastVaultState(
   }
 }
 
-function broadcastDmEvent(evt: DmStreamEvent): void {
+type DmBroadcastPayload =
+  | DmStreamEvent
+  | { type: 'dm-user-message'; message: StoredDmMessage }
+  | { type: 'dm-system'; message: StoredDmMessage }
+  | { type: 'dm-reset' }
+  | { type: 'dm-suggestion-add'; suggestion: StoredDmSuggestion }
+  | { type: 'dm-suggestion-remove'; id: string }
+  | { type: 'dm-suggestion-clear' };
+
+function broadcastDmControl(evt: DmBroadcastPayload): void {
   const sseData = JSON.stringify(evt);
   for (const client of sseClients) {
     client.write(`event: dm-event\ndata: ${sseData}\n\n`);
@@ -169,25 +243,146 @@ function broadcastDmEvent(evt: DmStreamEvent): void {
   }
 }
 
+function broadcastDmEvent(evt: DmStreamEvent): void {
+  if (evt.type === 'dm-start') {
+    pushDmHistory({
+      id: `dm-${Date.now()}`,
+      role: 'dm',
+      content: '',
+      timestamp: nowTimeLabel(),
+    });
+  } else if (evt.type === 'dm-chunk') {
+    const last = dmHistory[dmHistory.length - 1];
+    if (last && last.role === 'dm') {
+      last.content += evt.text;
+    } else {
+      pushDmHistory({
+        id: `dm-${Date.now()}`,
+        role: 'dm',
+        content: evt.text,
+        timestamp: nowTimeLabel(),
+      });
+    }
+  } else if (evt.type === 'dm-error') {
+    pushDmHistory({
+      id: `err-${Date.now()}`,
+      role: 'error',
+      content: evt.message || 'Error al comunicarse con el DM.',
+      timestamp: nowTimeLabel(),
+    });
+  }
+
+  broadcastDmControl(evt);
+}
+
 /**
- * Estado actual del runner del Dungeon Master (agy)
+ * Valida el PIN de DM para desbloquear acciones protegidas en el HUD
  */
-app.get('/api/dm/status', (_req: Request, res: Response) => {
-  res.json(agyRunner.getStatus());
+app.post('/api/dm/auth', (req: Request, res: Response) => {
+  if (isAuthorizedDm(req)) {
+    res.json({ ok: true });
+    return;
+  }
+  res.status(401).json({ error: 'PIN de DM incorrecto.' });
 });
 
 /**
- * Reinicia el hilo de conversación para empezar una nueva sesión con el DM
+ * Estado actual del runner del Dungeon Master (agy), historial compartido y sugerencias de jugadores
  */
-app.post('/api/dm/reset', (_req: Request, res: Response) => {
+app.get('/api/dm/status', (_req: Request, res: Response) => {
+  res.json({
+    ...agyRunner.getStatus(),
+    messages: dmHistory,
+    suggestions: dmSuggestions,
+  });
+});
+
+/**
+ * Permite a cualquier jugador (sin PIN de DM) enviar una sugerencia de acción a la cola del DM
+ */
+app.post('/api/dm/suggestions', (req: Request, res: Response) => {
+  const { playerName, text } = req.body as {
+    playerName?: string;
+    text?: string;
+  };
+
+  if (!text || typeof text !== 'string' || !text.trim()) {
+    res.status(400).json({ error: 'El texto de la sugerencia es obligatorio.' });
+    return;
+  }
+
+  const cleanPlayer =
+    typeof playerName === 'string' && playerName.trim()
+      ? playerName.trim().slice(0, 60)
+      : 'Jugador';
+  const cleanText = text.trim().slice(0, 600);
+
+  const suggestion: StoredDmSuggestion = {
+    id: `sug-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    playerName: cleanPlayer,
+    text: cleanText,
+    timestamp: nowTimeLabel(),
+  };
+
+  dmSuggestions.push(suggestion);
+  if (dmSuggestions.length > MAX_DM_SUGGESTIONS) {
+    dmSuggestions = dmSuggestions.slice(-MAX_DM_SUGGESTIONS);
+  }
+
+  broadcastDmControl({ type: 'dm-suggestion-add', suggestion });
+  res.status(201).json({ ok: true, suggestion });
+});
+
+/**
+ * Descarta una sugerencia de acción específica (solo DM)
+ */
+app.delete('/api/dm/suggestions/:id', requireDmPin, (req: Request, res: Response) => {
+  const id = String(req.params.id || '');
+  dmSuggestions = dmSuggestions.filter((s) => s.id !== id);
+  broadcastDmControl({ type: 'dm-suggestion-remove', id });
+  res.json({ ok: true });
+});
+
+/**
+ * Limpia todas las sugerencias pendientes (solo DM)
+ */
+app.delete('/api/dm/suggestions', requireDmPin, (_req: Request, res: Response) => {
+  dmSuggestions = [];
+  broadcastDmControl({ type: 'dm-suggestion-clear' });
+  res.json({ ok: true });
+});
+
+/**
+ * Reinicia el hilo de conversación y limpia el historial compartido
+ */
+app.post('/api/dm/reset', requireDmPin, (_req: Request, res: Response) => {
   agyRunner.resetSession();
+  dmHistory = [];
+  broadcastDmControl({ type: 'dm-reset' });
+  res.json({ ok: true, ...agyRunner.getStatus() });
+});
+
+/**
+ * Refresca el hilo interno de agy conservando el historial visible para los jugadores
+ */
+app.post('/api/dm/refresh-context', requireDmPin, (_req: Request, res: Response) => {
+  agyRunner.resetSession();
+  const sysMsg: StoredDmMessage = {
+    id: `sys-${Date.now()}`,
+    role: 'system',
+    content:
+      '⚡ Hilo de IA refrescado para mayor velocidad. El próximo mensaje retomará la escena desde Obsidian.',
+    timestamp: nowTimeLabel(),
+  };
+  pushDmHistory(sysMsg);
+  broadcastDmControl({ type: 'dm-system', message: sysMsg });
   res.json({ ok: true, ...agyRunner.getStatus() });
 });
 
 /**
  * Aborta la ejecución actual del DM si está colgada
  */
-app.post('/api/dm/abort', (_req: Request, res: Response) => {
+app.post('/api/dm/abort', requireDmPin, (_req: Request, res: Response) => {
   const aborted = agyRunner.abort();
   res.json({ ok: aborted, ...agyRunner.getStatus() });
 });
@@ -195,12 +390,14 @@ app.post('/api/dm/abort', (_req: Request, res: Response) => {
 /**
  * Envía un prompt al Dungeon Master (agy) y transmite la respuesta por SSE y WebSocket
  */
-app.post('/api/dm/prompt', (req: Request, res: Response) => {
-  const { prompt, newSession, conversationId, campaign } = req.body as {
+app.post('/api/dm/prompt', requireDmPin, (req: Request, res: Response) => {
+  const { prompt, displayPrompt, newSession, conversationId, campaign, suggestionId } = req.body as {
     prompt?: string;
+    displayPrompt?: string;
     newSession?: boolean;
     conversationId?: string;
     campaign?: string;
+    suggestionId?: string;
   };
 
   if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
@@ -215,9 +412,27 @@ app.post('/api/dm/prompt', (req: Request, res: Response) => {
     return;
   }
 
+  if (typeof suggestionId === 'string' && suggestionId.trim()) {
+    const sid = suggestionId.trim();
+    dmSuggestions = dmSuggestions.filter((s) => s.id !== sid);
+    broadcastDmControl({ type: 'dm-suggestion-remove', id: sid });
+  }
+
   const activeCampaign =
     (typeof campaign === 'string' && campaign.trim()) ||
     vaultWatcher.getActiveCampaign();
+
+  const userMsg: StoredDmMessage = {
+    id: `player-${Date.now()}`,
+    role: 'player',
+    content:
+      typeof displayPrompt === 'string' && displayPrompt.trim()
+        ? displayPrompt.trim()
+        : prompt.trim(),
+    timestamp: nowTimeLabel(),
+  };
+  pushDmHistory(userMsg);
+  broadcastDmControl({ type: 'dm-user-message', message: userMsg });
 
   // Ejecutar en segundo plano y emitir eventos en streaming
   agyRunner
@@ -287,6 +502,19 @@ vaultWatcher.onUpdate((state, event, filePath) => {
   broadcastVaultState(state, event, filePath);
 });
 
+// Servir frontend compilado (`client/dist`) en puerto único para partidas LAN/Tailscale
+const clientDistDir = path.resolve(__dirname, '../../client/dist');
+if (fs.existsSync(clientDistDir)) {
+  app.use(express.static(clientDistDir));
+  app.get('*', (req: Request, res: Response, next: NextFunction) => {
+    if (req.path.startsWith('/api/') || req.path.startsWith('/ws')) {
+      next();
+      return;
+    }
+    res.sendFile(path.join(clientDistDir, 'index.html'));
+  });
+}
+
 server.listen(PORT, () => {
   const state = vaultWatcher.getState();
   console.log('====================================================');
@@ -294,6 +522,10 @@ server.listen(PORT, () => {
   console.log(`📡 HTTP API:   http://localhost:${PORT}/api/vault`);
   console.log(`⚡ SSE Stream: http://localhost:${PORT}/api/events`);
   console.log(`🔌 WebSocket:  ws://localhost:${PORT}/ws`);
+  if (fs.existsSync(clientDistDir)) {
+    console.log(`🌐 Web HUD:    http://localhost:${PORT}/ (client/dist)`);
+  }
+  console.log(`🔐 DM PIN:     configurado (${DM_PIN.length} caracteres)`);
   console.log(`📂 Bóveda:     ${VAULT_PATH}`);
   console.log(
     `🏕️ Campaña:    ${state.activeCampaign || '(ninguna)'} (${state.campaigns.length} disponibles)`

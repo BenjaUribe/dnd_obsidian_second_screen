@@ -18,6 +18,7 @@ import {
   Clock,
   Eye,
   Map,
+  MessageSquare,
 } from 'lucide-react';
 import {
   normalizeEntityKey,
@@ -28,6 +29,7 @@ import {
 } from '../types';
 import { WikiText } from './WikiText';
 import { WorldMap } from './WorldMap';
+import { DmChatSharedProps, DmChatView } from './DmChatPanel';
 
 interface SessionFeedProps {
   session: SessionLog | null;
@@ -35,9 +37,10 @@ interface SessionFeedProps {
   entities: Record<string, VaultEntity>;
   mapa: WorldMapGraph;
   onSelectEntity: (entityName: string) => void;
+  dmChat: DmChatSharedProps;
 }
 
-type SessionTab = 'feed' | 'discoveries' | 'map';
+type SessionTab = 'feed' | 'discoveries' | 'map' | 'dm-chat';
 
 export const SessionFeed: React.FC<SessionFeedProps> = ({
   session,
@@ -45,6 +48,7 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
   entities,
   mapa,
   onSelectEntity,
+  dmChat,
 }) => {
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<SessionTab>('feed');
@@ -367,6 +371,26 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
               {mapa?.nodos?.length ?? 0}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('dm-chat')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+              activeTab === 'dm-chat'
+                ? 'bg-amber-500/20 text-amber-200 border-amber-500/50 shadow-sm'
+                : 'bg-slate-950/60 text-slate-300 border-slate-800 hover:bg-slate-800 hover:text-slate-100'
+            }`}
+          >
+            <MessageSquare
+              className={`w-3.5 h-3.5 ${
+                dmChat.isProcessing ? 'text-amber-300 animate-pulse' : 'text-amber-400'
+              }`}
+            />
+            <span>Chat DM</span>
+            <span className="font-mono text-xs px-1.5 py-0.2 rounded-full bg-slate-950 text-amber-300 border border-amber-500/30">
+              {dmChat.messages.length}
+            </span>
+          </button>
         </div>
 
         {/* Filtros de categoría con código de color idéntico a las entradas */}
@@ -441,7 +465,7 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
                 <strong className="text-amber-300">{filterCategory}</strong> en esta sesión.
               </div>
             ) : (
-              [...filteredEntries].reverse().map((entry, idx) => {
+              filteredEntries.toReversed().map((entry, idx) => {
                 const isLatest = idx === 0;
                 const style = getCategoryStyle(entry.category, isLatest);
                 const eventNumber = filteredEntries.length - idx;
@@ -636,12 +660,14 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
             </div>
           )}
         </div>
-      ) : (
+      ) : activeTab === 'map' ? (
         <WorldMap
           mapa={mapa || { nodos: [], aristas: [] }}
           currentLocation={displayedSession.location}
           onSelectEntity={onSelectEntity}
         />
+      ) : (
+        <DmChatView {...dmChat} />
       )}
     </section>
   );

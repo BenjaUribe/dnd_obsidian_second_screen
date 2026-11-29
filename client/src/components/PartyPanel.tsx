@@ -385,8 +385,8 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                       </div>
                     )}
 
-                    {/* Botón de Subida de Nivel siempre visible si alcanzó los PX */}
-                    {canLevelUpByXp && (
+                    {/* Botón de Subida de Nivel siempre visible si alcanzó los PX (solo DM) */}
+                    {canLevelUpByXp && onSendPrompt && (
                       <button
                         type="button"
                         onClick={(e) => {
@@ -716,7 +716,7 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
-                {detailChar.level < 20 && (
+                {detailChar.level < 20 && onSendPrompt && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1099,5 +1099,725 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
         />
       )}
     </>
+  );
+};
+
+interface CharactersViewProps extends PartyPanelProps {
+  onSuggestAction?: (playerName: string, text: string) => Promise<void> | void;
+}
+
+/**
+ * Vista dedicada de Personajes (Master-Detail a pantalla ancha):
+ * Muestra la lista de todos los personajes y una vista grande completa del personaje seleccionado.
+ */
+export const CharactersView: React.FC<CharactersViewProps> = ({
+  characters,
+  entities,
+  conditionsMap,
+  onSelectEntity,
+  onSendPrompt,
+  onSuggestAction,
+}) => {
+  const [selectedCharId, setSelectedCharId] = useState<string | null>(
+    characters[0]?.id ?? null
+  );
+  const [levelUpCharId, setLevelUpCharId] = useState<string | null>(null);
+  const [quickRoll, setQuickRoll] = useState<QuickStatRoll | null>(null);
+
+  const selectedChar =
+    characters.find((c) => c.id === selectedCharId) || characters[0] || null;
+  const levelUpChar = characters.find((c) => c.id === levelUpCharId) || null;
+
+  const getHpStatus = (current: number, max: number) => {
+    const ratio = max > 0 ? Math.max(0, Math.min(1, current / max)) : 0;
+    const pct = Math.round(ratio * 100);
+    if (pct > 50) {
+      return {
+        pct,
+        barColor: 'bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.5)]',
+        textColor: 'text-emerald-400',
+        borderAccent: 'border-emerald-500/40',
+        label: 'Saludable',
+      };
+    }
+    if (pct >= 25) {
+      return {
+        pct,
+        barColor: 'bg-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.5)]',
+        textColor: 'text-amber-300',
+        borderAccent: 'border-amber-500/40',
+        label: 'Herido',
+      };
+    }
+    return {
+      pct,
+      barColor: 'bg-rose-600 shadow-[0_0_12px_rgba(225,29,72,0.7)]',
+      textColor: 'text-rose-400',
+      borderAccent: 'border-rose-500/50',
+      label: current <= 0 ? 'Caído (0 HP)' : 'Crítico',
+    };
+  };
+
+  const formatMod = (mod: number) => (mod >= 0 ? `+${mod}` : `${mod}`);
+
+  if (characters.length === 0 || !selectedChar) {
+    return (
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-10 text-center text-sm text-slate-300">
+        No se encontraron fichas de personajes en{' '}
+        <code className="text-amber-300">Personajes/</code> de la campaña activa.
+      </div>
+    );
+  }
+
+  const selHp = getHpStatus(selectedChar.hpCurrent, selectedChar.hpMax);
+  const selNextXp = getNextLevelXp(selectedChar.level);
+  const selPrevXp = XP_THRESHOLDS[selectedChar.level] ?? 0;
+  const selXpSpan = selNextXp ? Math.max(1, selNextXp - selPrevXp) : 1;
+  const selXpProgress = selNextXp
+    ? Math.min(100, Math.max(0, Math.round(((selectedChar.xp - selPrevXp) / selXpSpan) * 100)))
+    : 100;
+  const selCanLevelUp =
+    selectedChar.level < 20 && selNextXp !== null && selectedChar.xp >= selNextXp;
+  const statKeys = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'] as const;
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Columna Izquierda: Lista de todos los personajes del grupo (3 cols) */}
+      <div className="lg:col-span-3 space-y-3">
+        <div className="flex items-center justify-between px-1">
+          <div className="flex items-center gap-2">
+            <UserCheck className="w-4 h-4 text-amber-400" />
+            <h2 className="font-display text-xs uppercase tracking-wider font-bold text-amber-300">
+              Grupo de Aventureros ({characters.length})
+            </h2>
+          </div>
+          <span className="text-[11px] font-mono text-slate-400">Selecciona uno</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
+          {characters.map((char) => {
+            const hp = getHpStatus(char.hpCurrent, char.hpMax);
+            const isSelected = char.id === selectedChar.id;
+            return (
+              <button
+                key={char.id}
+                type="button"
+                onClick={() => {
+                  setSelectedCharId(char.id);
+                  setQuickRoll(null);
+                }}
+                className={`text-left rounded-xl border p-3.5 transition-all ${
+                  isSelected
+                    ? 'bg-slate-900 border-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.18)] ring-1 ring-amber-400/50'
+                    : 'bg-slate-900/70 border-slate-800 hover:border-slate-700 hover:bg-slate-900'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-display text-sm font-bold text-slate-100 truncate">
+                        {char.name.replace(/_/g, ' ')}
+                      </span>
+                      {char.heroicInspiration && (
+                        <Star className="w-3.5 h-3.5 text-amber-300 fill-amber-300 shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-400 truncate">
+                      {char.race} • <span className="text-amber-300">{char.classAndLevel}</span>
+                    </p>
+                  </div>
+                  <div className="px-2 py-1 rounded-lg bg-slate-950 border border-amber-500/40 text-center shrink-0">
+                    <div className="text-[9px] uppercase text-slate-400 leading-none">CA</div>
+                    <div className="font-mono text-sm font-extrabold text-slate-100">
+                      {char.ac}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Barra de HP */}
+                <div className="mt-2.5">
+                  <div className="flex items-center justify-between text-xs mb-1">
+                    <span className={`font-semibold ${hp.textColor}`}>{hp.label}</span>
+                    <span className="font-mono font-bold text-slate-200">
+                      {char.hpCurrent}/{char.hpMax} HP
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-slate-950 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${hp.barColor}`}
+                      style={{ width: `${hp.pct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {char.conditions.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {char.conditions.map((cond, i) => (
+                      <span
+                        key={i}
+                        className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-rose-950/60 border border-rose-500/40 text-rose-200"
+                      >
+                        {cond}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Columna Derecha: Vista Grande Detallada del Personaje Seleccionado (9 cols) */}
+      <div className="lg:col-span-9 space-y-5">
+        {/* Cabecera Principal del Personaje */}
+        <div className="rounded-2xl border border-amber-500/35 bg-slate-900/85 p-5 shadow-xl space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="font-display text-2xl font-extrabold text-amber-300">
+                  {selectedChar.name.replace(/_/g, ' ')}
+                </h1>
+                {selectedChar.heroicInspiration && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-400/50">
+                    <Star className="w-3.5 h-3.5 fill-amber-300" />
+                    Inspiración Heroica
+                  </span>
+                )}
+              </div>
+              <p className="text-sm text-slate-300 mt-1">
+                {selectedChar.race} •{' '}
+                <span className="text-amber-300 font-semibold">
+                  {selectedChar.classAndLevel}
+                </span>
+                {selectedChar.subclass ? ` (${selectedChar.subclass})` : ''}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedChar.level < 20 && onSendPrompt && (
+                <button
+                  type="button"
+                  onClick={() => setLevelUpCharId(selectedChar.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
+                    selCanLevelUp
+                      ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/25 animate-pulse'
+                      : 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/50'
+                  }`}
+                >
+                  <ArrowUpCircle className="w-4 h-4" />
+                  <span>Subir a Nivel {selectedChar.level + 1}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onSelectEntity(selectedChar.fileName)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700"
+              >
+                <FileText className="w-4 h-4 text-amber-400" />
+                <span>Abrir Nota .md</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Vitales de Combate y Estadísticas Rápidas */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
+            <div className="col-span-2 rounded-xl bg-slate-950/85 border border-slate-800 p-3">
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="flex items-center gap-1.5 font-bold text-slate-200">
+                  <Heart className={`w-4 h-4 ${selHp.textColor}`} />
+                  <span>Puntos de Golpe</span>
+                </span>
+                <span className="font-mono text-base font-extrabold text-slate-100">
+                  {selectedChar.hpCurrent} / {selectedChar.hpMax}
+                  {selectedChar.hpTemp > 0 ? (
+                    <span className="text-sky-300 text-xs ml-1">(+{selectedChar.hpTemp})</span>
+                  ) : null}
+                </span>
+              </div>
+              <div className="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all ${selHp.barColor}`}
+                  style={{ width: `${selHp.pct}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-950/85 border border-amber-500/40 p-3 text-center">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+                Clase Armadura
+              </div>
+              <div className="font-mono text-xl font-extrabold text-amber-300 mt-0.5">
+                {selectedChar.ac}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-950/85 border border-slate-800 p-3 text-center">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+                Dados de Golpe
+              </div>
+              <div className="font-mono text-sm font-bold text-slate-100 mt-1">
+                {selectedChar.hitDice || '—'}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-950/85 border border-slate-800 p-3 text-center">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+                Velocidad / Inic.
+              </div>
+              <div className="font-mono text-xs font-bold text-slate-100 mt-1">
+                {selectedChar.speed || '30 ft'} • {selectedChar.initiative || '+0'}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-950/85 border border-slate-800 p-3 text-center">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+                Experiencia (PX)
+              </div>
+              <div className="font-mono text-xs font-bold text-amber-300 mt-0.5">
+                {selectedChar.xp}
+                {selNextXp !== null ? ` / ${selNextXp}` : ' (Máx)'}
+              </div>
+              <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden mt-1.5">
+                <div
+                  className="h-full rounded-full bg-sky-400"
+                  style={{ width: `${selXpProgress}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Puntuaciones de Característica Interactivas (6 columnas) */}
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+            {statKeys.map((stat) => {
+              const attr = selectedChar.attributes[stat];
+              return (
+                <button
+                  key={stat}
+                  type="button"
+                  onClick={() => {
+                    const die = rollCryptoD20();
+                    setQuickRoll({
+                      charId: selectedChar.id,
+                      charName: selectedChar.name.replace(/_/g, ' '),
+                      stat,
+                      die,
+                      mod: attr.modifier,
+                      total: die + attr.modifier,
+                    });
+                  }}
+                  title={`Clic para tirar 1d20 ${formatMod(attr.modifier)} (${stat})`}
+                  className="rounded-xl bg-slate-950/90 hover:bg-amber-500/15 border border-slate-800 hover:border-amber-500/50 p-2.5 text-center transition-all group"
+                >
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 group-hover:text-amber-300">
+                    {stat}
+                  </div>
+                  <div className="font-mono text-lg font-extrabold text-amber-300 leading-tight">
+                    {formatMod(attr.modifier)}
+                  </div>
+                  <div className="font-mono text-xs text-slate-400">{attr.score}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Resultado de Tirada Rápida de Característica */}
+          {quickRoll && quickRoll.charId === selectedChar.id && (
+            <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs">
+              <div className="flex items-center gap-2">
+                <Dices className="w-4 h-4 text-amber-400" />
+                <span className="text-slate-200">
+                  Tirada de <strong>{quickRoll.stat}</strong> ({quickRoll.charName}):{' '}
+                  <span className="font-mono text-slate-300">
+                    1d20 ({quickRoll.die}) {formatMod(quickRoll.mod)}
+                  </span>{' '}
+                  ={' '}
+                  <strong className="font-mono text-base text-amber-300">
+                    {quickRoll.total}
+                  </strong>
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {onSendPrompt ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSendPrompt(
+                        `🎲 **${quickRoll.charName}** realizó una prueba de **${quickRoll.stat}**: 1d20 (${quickRoll.die}) ${formatMod(quickRoll.mod)} = **${quickRoll.total}**.`,
+                        false
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold"
+                  >
+                    <Send className="w-3 h-3" />
+                    <span>Enviar al DM</span>
+                  </button>
+                ) : onSuggestAction ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSuggestAction(
+                        quickRoll.charName,
+                        `Realizó una prueba de ${quickRoll.stat}: 1d20 (${quickRoll.die}) ${formatMod(quickRoll.mod)} = ${quickRoll.total}`
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 font-bold"
+                  >
+                    <Send className="w-3 h-3" />
+                    <span>Sugerir tirada al DM</span>
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setQuickRoll(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-200"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Grid Inferior de 3 Columnas: Combate/Habilidades, Inventario/Monedas, Conjuros/Hoja de Ruta */}
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
+          {/* Sub-columna 1: Combate, Salvaciones y Habilidades */}
+          <div className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-4 space-y-4">
+            <h3 className="font-display text-xs uppercase tracking-wider font-bold text-amber-300 flex items-center gap-2">
+              <Sword className="w-4 h-4 text-rose-400" />
+              <span>Combate, Habilidades y Estados</span>
+            </h3>
+
+            {selectedChar.conditions.length > 0 && (
+              <div>
+                <div className="text-[11px] font-bold uppercase text-rose-300 mb-1.5">
+                  Estados Activos
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedChar.conditions.map((cond, idx) => (
+                    <span
+                      key={idx}
+                      title={conditionsMap[cond.toLowerCase()] || cond}
+                      className="px-2 py-1 rounded-lg text-xs font-medium bg-rose-950/60 border border-rose-500/40 text-rose-200"
+                    >
+                      <AlertTriangle className="w-3 h-3 inline mr-1 text-rose-400" />
+                      {cond}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <div className="text-[11px] font-bold uppercase text-slate-400 mb-1.5">
+                Ataques y Armas
+              </div>
+              {selectedChar.attacks.length === 0 ? (
+                <p className="text-xs text-slate-500">Sin ataques registrados.</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {selectedChar.attacks.map((atk, idx) => (
+                    <li
+                      key={idx}
+                      className="rounded-lg bg-slate-950/75 border border-slate-800 px-3 py-2 text-xs text-slate-200"
+                    >
+                      <WikiText
+                        text={atk}
+                        entities={entities}
+                        onSelectEntity={onSelectEntity}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {selectedChar.savingThrows.length > 0 && (
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400 mb-1.5">
+                  Tiradas de Salvación
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedChar.savingThrows.map((st, idx) => (
+                    <span
+                      key={idx}
+                      className="px-2 py-1 rounded-lg bg-slate-950/75 border border-slate-800 text-xs text-slate-200"
+                    >
+                      {st}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {selectedChar.skills.length > 0 && (
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400 mb-1.5">
+                  Habilidades
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedChar.skills.map((sk, idx) => (
+                    <span
+                      key={idx}
+                      className="px-2 py-1 rounded-lg bg-slate-950/75 border border-slate-800 text-xs text-slate-200"
+                    >
+                      {sk}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {selectedChar.backgroundNotes && (
+              <div>
+                <div className="text-[11px] font-bold uppercase text-slate-400 mb-1.5">
+                  Trasfondo y Notas
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-line">
+                  <WikiText
+                    text={selectedChar.backgroundNotes}
+                    entities={entities}
+                    onSelectEntity={onSelectEntity}
+                  />
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Sub-columna 2: Inventario, Monedas y Sintonización */}
+          <div className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-4 space-y-4">
+            <h3 className="font-display text-xs uppercase tracking-wider font-bold text-amber-300 flex items-center gap-2">
+              <Backpack className="w-4 h-4 text-amber-400" />
+              <span>Inventario, Monedas y Sintonización</span>
+            </h3>
+
+            {/* Monedas */}
+            <div className="grid grid-cols-5 gap-1.5">
+              {(
+                [
+                  ['PC', selectedChar.currencies.pc, 'text-amber-500'],
+                  ['PP', selectedChar.currencies.pp, 'text-slate-200'],
+                  ['PE', selectedChar.currencies.pe, 'text-cyan-300'],
+                  ['PO', selectedChar.currencies.po, 'text-amber-300'],
+                  ['PPT', selectedChar.currencies.ppt, 'text-sky-200'],
+                ] as const
+              ).map(([label, amount, color]) => (
+                <div
+                  key={label}
+                  className="rounded-lg bg-slate-950/80 border border-slate-800 p-2 text-center"
+                >
+                  <div className="text-[10px] font-bold text-slate-400">{label}</div>
+                  <div className={`font-mono text-sm font-bold ${color}`}>{amount}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Sintonización */}
+            <div>
+              <div className="text-[11px] font-bold uppercase text-slate-400 mb-1.5">
+                Sintonización (Máx. 3)
+              </div>
+              <div className="space-y-1.5">
+                {(selectedChar.attunement.length > 0
+                  ? selectedChar.attunement
+                  : [
+                      { active: false, item: 'Vacío' },
+                      { active: false, item: 'Vacío' },
+                      { active: false, item: 'Vacío' },
+                    ]
+                ).map((slot, idx) => (
+                  <div
+                    key={idx}
+                    className={`rounded-lg border px-2.5 py-1.5 text-xs flex items-center gap-2 ${
+                      slot.active
+                        ? 'bg-purple-950/30 border-purple-500/40 text-purple-200'
+                        : 'bg-slate-950/50 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {slot.active ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                    ) : (
+                      <Circle className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      <WikiText
+                        text={slot.item}
+                        entities={entities}
+                        onSelectEntity={onSelectEntity}
+                      />
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Lista de Objetos */}
+            <div>
+              <div className="text-[11px] font-bold uppercase text-slate-400 mb-1.5">
+                Objetos en Mochila ({selectedChar.inventory.length})
+              </div>
+              {selectedChar.inventory.length === 0 ? (
+                <p className="text-xs text-slate-500">Sin objetos registrados.</p>
+              ) : (
+                <ul className="space-y-1.5 max-h-[380px] overflow-y-auto pr-1">
+                  {selectedChar.inventory.map((item, idx) => (
+                    <li
+                      key={idx}
+                      className="rounded-lg bg-slate-950/75 border border-slate-800 px-3 py-2 text-xs text-slate-200"
+                    >
+                      <WikiText
+                        text={item}
+                        entities={entities}
+                        onSelectEntity={onSelectEntity}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          {/* Sub-columna 3: Conjuros y Hoja de Ruta 1-20 */}
+          <div className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-4 space-y-4">
+            <h3 className="font-display text-xs uppercase tracking-wider font-bold text-sky-300 flex items-center gap-2">
+              <Wand2 className="w-4 h-4 text-sky-400" />
+              <span>Conjuros y Hoja de Ruta (1–20)</span>
+            </h3>
+
+            {selectedChar.spellcasting && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-lg bg-slate-950/80 border border-slate-800 p-2 text-center">
+                    <div className="text-[10px] uppercase text-slate-400">Aptitud</div>
+                    <div className="text-xs font-bold text-sky-300">
+                      {selectedChar.spellcasting.ability} ({selectedChar.spellcasting.modifier})
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-slate-950/80 border border-slate-800 p-2 text-center">
+                    <div className="text-[10px] uppercase text-slate-400">CD Salv.</div>
+                    <div className="font-mono text-xs font-bold text-amber-300">
+                      {selectedChar.spellcasting.saveDc}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-slate-950/80 border border-slate-800 p-2 text-center">
+                    <div className="text-[10px] uppercase text-slate-400">Ataque</div>
+                    <div className="font-mono text-xs font-bold text-rose-300">
+                      {selectedChar.spellcasting.attackBonus}
+                    </div>
+                  </div>
+                </div>
+
+                {selectedChar.spellcasting.slots.some((s) => s.total > 0) && (
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {selectedChar.spellcasting.slots
+                      .filter((s) => s.total > 0)
+                      .map((slot) => {
+                        const available = Math.max(0, slot.total - slot.expended);
+                        return (
+                          <div
+                            key={slot.level}
+                            className="rounded-lg bg-slate-950/80 border border-sky-500/30 p-2 text-center"
+                          >
+                            <div className="text-[10px] font-bold text-sky-300 uppercase">
+                              Niv. {slot.level}
+                            </div>
+                            <div className="font-mono text-xs font-bold text-slate-100">
+                              {available}/{slot.total}
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
+
+                {selectedChar.spellcasting.preparedSpells.length > 0 && (
+                  <div className="overflow-x-auto rounded-lg border border-slate-800 max-h-56 overflow-y-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="bg-slate-950 text-slate-300 sticky top-0">
+                        <tr>
+                          <th className="py-1.5 px-2">Niv.</th>
+                          <th className="py-1.5 px-2">Conjuro</th>
+                          <th className="py-1.5 px-2">Alcance</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70">
+                        {selectedChar.spellcasting.preparedSpells.map((sp, i) => (
+                          <tr key={i} className="bg-slate-900/60" title={sp.notes}>
+                            <td className="py-1.5 px-2 font-mono text-sky-300">
+                              {sp.level === 0 ? 'Truco' : sp.level}
+                            </td>
+                            <td className="py-1.5 px-2 font-semibold text-slate-100">
+                              {sp.name}
+                            </td>
+                            <td className="py-1.5 px-2 text-slate-300">{sp.range}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Hoja de Ruta 1-20 */}
+            <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+              <div className="text-[11px] font-bold uppercase text-slate-400">
+                Hoja de Ruta de Clase (1–20)
+              </div>
+              {selectedChar.roadmap.length === 0 ? (
+                <p className="text-xs text-slate-500">Sin hoja de ruta registrada.</p>
+              ) : (
+                selectedChar.roadmap.map((tier) => (
+                  <div
+                    key={tier.levelLabel}
+                    className="rounded-xl border border-slate-800/90 bg-slate-950/60 p-2.5 space-y-1.5"
+                  >
+                    <div className="text-[11px] font-bold uppercase text-amber-300">
+                      {tier.levelLabel}
+                    </div>
+                    <div className="space-y-1">
+                      {tier.items.map((item, idx) => (
+                        <div
+                          key={idx}
+                          className={`flex items-start gap-2 p-2 rounded-lg border text-xs ${
+                            item.unlocked
+                              ? 'bg-emerald-950/25 border-emerald-500/35 text-slate-100'
+                              : 'bg-slate-900/50 border-slate-800/80 text-slate-400'
+                          }`}
+                        >
+                          {item.unlocked ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                          ) : (
+                            <Circle className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+                          )}
+                          <div>
+                            <span className="font-semibold">{item.label}</span>
+                            {item.description && (
+                              <span className="ml-1 opacity-90">{item.description}</span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {levelUpChar && (
+        <LevelUpModal
+          character={levelUpChar}
+          onClose={() => setLevelUpCharId(null)}
+          onConfirmLevelUp={(prompt) => {
+            if (onSendPrompt) {
+              onSendPrompt(prompt, false);
+            }
+          }}
+        />
+      )}
+    </div>
   );
 };

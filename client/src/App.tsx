@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   Search,
   Radio,
@@ -8,15 +8,33 @@ import {
   Sparkles,
   Map,
   FolderKanban,
+  Lock,
+  Unlock,
+  KeyRound,
+  X,
+  LayoutDashboard,
+  Users,
+  ScrollText,
+  Compass,
+  MessageSquare,
 } from 'lucide-react';
 import { VaultState } from './types';
-import { PartyPanel } from './components/PartyPanel';
+import { PartyPanel, CharactersView } from './components/PartyPanel';
 import { SessionFeed } from './components/SessionFeed';
 import { QuestTracker } from './components/QuestTracker';
 import { EntityDrawer } from './components/EntityDrawer';
 import { CombatTracker } from './components/CombatTracker';
-import { DmChatPanel, DmChatMessage } from './components/DmChatPanel';
+import {
+  DmChatPanel,
+  DmChatView,
+  DmChatMessage,
+  DmActionSuggestion,
+  DmChatSharedProps,
+} from './components/DmChatPanel';
 import { DiceRoller } from './components/DiceRoller';
+
+const DM_PIN_STORAGE_KEY = 'dnd_hud_dm_pin';
+type DashboardTab = 'overview' | 'characters' | 'log' | 'quests' | 'dm-chat';
 
 export const App: React.FC = () => {
   const [vault, setVault] = useState<VaultState | null>(null);
@@ -26,15 +44,35 @@ export const App: React.FC = () => {
   const [syncFlash, setSyncFlash] = useState<boolean>(false);
   const [selectedEntity, setSelectedEntity] = useState<string | null>(null);
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
+  const [dashboardTab, setDashboardTab] = useState<DashboardTab>('overview');
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [dashboardTab]);
 
   // Estado de la Consola de Chat del Dungeon Master (agy)
   const [isDmChatOpen, setIsDmChatOpen] = useState<boolean>(false);
   const [dmMessages, setDmMessages] = useState<DmChatMessage[]>([]);
+  const [dmSuggestions, setDmSuggestions] = useState<DmActionSuggestion[]>([]);
   const [dmProcessing, setDmProcessing] = useState<boolean>(false);
   const [dmToolLabel, setDmToolLabel] = useState<string | null>(null);
   const [dmConversationId, setDmConversationId] = useState<string | null>(null);
   const [dmForceNewSession, setDmForceNewSession] = useState<boolean>(false);
   const [dmRehydrateContext, setDmRehydrateContext] = useState<boolean>(false);
+
+  // Autenticación de DM mediante PIN
+  const [dmPin, setDmPin] = useState<string>(() => {
+    try {
+      return localStorage.getItem(DM_PIN_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [isDmUnlocked, setIsDmUnlocked] = useState<boolean>(false);
+  const [isPinModalOpen, setIsPinModalOpen] = useState<boolean>(false);
+  const [pinInput, setPinInput] = useState<string>('');
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [pinSubmitting, setPinSubmitting] = useState<boolean>(false);
 
   const nowTime = () =>
     new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -46,12 +84,17 @@ export const App: React.FC = () => {
   }, []);
 
   const fetchVault = useCallback(
-    async (campaign?: string) => {
+    async (campaign?: string, pinOverride?: string) => {
       try {
         const query = campaign
           ? `?campaign=${encodeURIComponent(campaign)}`
           : '';
-        const res = await fetch(`/api/vault${query}`);
+        const headers: Record<string, string> = {};
+        const effectivePin = pinOverride ?? dmPin;
+        if (effectivePin) {
+          headers['x-dm-pin'] = effectivePin;
+        }
+        const res = await fetch(`/api/vault${query}`, { headers });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data: VaultState = await res.json();
         setVault(data);
@@ -67,8 +110,35 @@ export const App: React.FC = () => {
         setLoading(false);
       }
     },
-    [triggerFlash]
+    [triggerFlash, dmPin]
   );
+
+  // Validar PIN guardado en localStorage al iniciar
+  useEffect(() => {
+    if (!dmPin) {
+      setIsDmUnlocked(false);
+      return;
+    }
+    fetch('/api/dm/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: dmPin }),
+    })
+      .then((r) => {
+        if (r.ok) {
+          setIsDmUnlocked(true);
+        } else {
+          setIsDmUnlocked(false);
+          setDmPin('');
+          try {
+            localStorage.removeItem(DM_PIN_STORAGE_KEY);
+          } catch {
+            // Ignorar
+          }
+        }
+      })
+      .catch(() => setIsDmUnlocked(false));
+  }, [dmPin]);
 
   // Carga inicial + suscripción SSE en vivo (bóveda + streaming del DM)
   useEffect(() => {
@@ -80,6 +150,12 @@ export const App: React.FC = () => {
         if (st) {
           setDmProcessing(Boolean(st.isProcessing));
           setDmConversationId(st.activeConversationId ?? null);
+          if (Array.isArray(st.messages)) {
+            setDmMessages(st.messages);
+          }
+          if (Array.isArray(st.suggestions)) {
+            setDmSuggestions(st.suggestions);
+          }
         }
       })
       .catch(() => {});
@@ -107,7 +183,30 @@ export const App: React.FC = () => {
     eventSource.addEventListener('dm-event', (event: MessageEvent) => {
       try {
         const evt = JSON.parse(event.data);
-        if (evt.type === 'dm-start') {
+        if (evt.type === 'dm-user-message' && evt.message) {
+          setDmMessages((prev) =>
+            prev.some((m) => m.id === evt.message.id) ? prev : [...prev, evt.message]
+          );
+        } else if (evt.type === 'dm-system' && evt.message) {
+          setDmMessages((prev) =>
+            prev.some((m) => m.id === evt.message.id) ? prev : [...prev, evt.message]
+          );
+        } else if (evt.type === 'dm-reset') {
+          setDmConversationId(null);
+          setDmMessages([]);
+          setDmProcessing(false);
+          setDmToolLabel(null);
+        } else if (evt.type === 'dm-suggestion-add' && evt.suggestion) {
+          setDmSuggestions((prev) =>
+            prev.some((s) => s.id === evt.suggestion.id)
+              ? prev
+              : [...prev, evt.suggestion]
+          );
+        } else if (evt.type === 'dm-suggestion-remove' && evt.id) {
+          setDmSuggestions((prev) => prev.filter((s) => s.id !== evt.id));
+        } else if (evt.type === 'dm-suggestion-clear') {
+          setDmSuggestions([]);
+        } else if (evt.type === 'dm-start') {
           setDmProcessing(true);
           setDmToolLabel(null);
           if (evt.conversationId !== undefined) {
@@ -182,8 +281,12 @@ export const App: React.FC = () => {
   }, [fetchVault, triggerFlash]);
 
   const handleResetDmSession = useCallback(async () => {
+    if (!isDmUnlocked) return;
     try {
-      await fetch('/api/dm/reset', { method: 'POST' });
+      await fetch('/api/dm/reset', {
+        method: 'POST',
+        headers: { 'x-dm-pin': dmPin },
+      });
     } catch {
       // Ignorar
     } finally {
@@ -192,31 +295,29 @@ export const App: React.FC = () => {
       setDmForceNewSession(true);
       setDmRehydrateContext(false);
     }
-  }, []);
+  }, [isDmUnlocked, dmPin]);
 
   const handleRefreshDmContext = useCallback(async () => {
+    if (!isDmUnlocked) return;
     try {
-      await fetch('/api/dm/reset', { method: 'POST' });
+      await fetch('/api/dm/refresh-context', {
+        method: 'POST',
+        headers: { 'x-dm-pin': dmPin },
+      });
     } catch {
       // Ignorar
     } finally {
       setDmConversationId(null);
       setDmForceNewSession(true);
       setDmRehydrateContext(true);
-      setDmMessages((prev) => [
-        ...prev,
-        {
-          id: `sys-${Date.now()}`,
-          role: 'system',
-          content:
-            '⚡ Hilo de IA refrescado para mayor velocidad. El próximo mensaje retomará la escena desde Obsidian.',
-          timestamp: nowTime(),
-        },
-      ]);
     }
-  }, []);
+  }, [isDmUnlocked, dmPin]);
 
   const handleCampaignChange = async (newCampaign: string) => {
+    if (!isDmUnlocked) {
+      setIsPinModalOpen(true);
+      return;
+    }
     if (!newCampaign || newCampaign === vault?.activeCampaign) return;
     setSelectedEntity(null);
     await Promise.all([
@@ -225,82 +326,241 @@ export const App: React.FC = () => {
     ]);
   };
 
-  const handleSendDmPrompt = useCallback(async (prompt: string, newSession = false) => {
-    const startAsNewSession = newSession || dmForceNewSession;
-    const shouldRehydrate = dmRehydrateContext && !newSession;
-    if (dmForceNewSession) {
-      setDmForceNewSession(false);
-    }
-    if (dmRehydrateContext) {
-      setDmRehydrateContext(false);
-    }
+  const handleSendDmPrompt = useCallback(
+    async (prompt: string, newSession = false, suggestionId?: string) => {
+      if (!isDmUnlocked) {
+        setIsPinModalOpen(true);
+        return;
+      }
 
-    const effectivePrompt = shouldRehydrate
-      ? `Retoma la escena actual leyendo brevemente la sesión activa en Sesiones/ y las fichas en Personajes/ de la campaña activa antes de responder. Acción del jugador: ${prompt}`
-      : prompt;
+      const startAsNewSession = newSession || dmForceNewSession;
+      const shouldRehydrate = dmRehydrateContext && !newSession;
+      if (dmForceNewSession) {
+        setDmForceNewSession(false);
+      }
+      if (dmRehydrateContext) {
+        setDmRehydrateContext(false);
+      }
 
-    setIsDmChatOpen(true);
-    setDmMessages((prev) => [
-      ...prev,
-      {
-        id: `player-${Date.now()}`,
-        role: 'player',
-        content: prompt,
-        timestamp: nowTime(),
-      },
-    ]);
+      const effectivePrompt = shouldRehydrate
+        ? `Retoma la escena actual leyendo brevemente la sesión activa en Sesiones/ y las fichas en Personajes/ de la campaña activa antes de responder. Acción del jugador: ${prompt}`
+        : prompt;
 
-    try {
-      const res = await fetch('/api/dm/prompt', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: effectivePrompt,
-          newSession: startAsNewSession,
-          campaign: vault?.activeCampaign,
-        }),
-      });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
+      if (dashboardTab !== 'dm-chat') {
+        setIsDmChatOpen(true);
+      }
+
+      try {
+        const res = await fetch('/api/dm/prompt', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-dm-pin': dmPin,
+          },
+          body: JSON.stringify({
+            prompt: effectivePrompt,
+            displayPrompt: prompt,
+            newSession: startAsNewSession,
+            campaign: vault?.activeCampaign,
+            suggestionId,
+          }),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          setDmMessages((prev) => [
+            ...prev,
+            {
+              id: `err-${Date.now()}`,
+              role: 'error',
+              content: errData.error || `Error HTTP ${res.status}`,
+              timestamp: nowTime(),
+            },
+          ]);
+        }
+      } catch (err) {
         setDmMessages((prev) => [
           ...prev,
           {
             id: `err-${Date.now()}`,
             role: 'error',
-            content: errData.error || `Error HTTP ${res.status}`,
+            content:
+              err instanceof Error
+                ? err.message
+                : 'No se pudo conectar con /api/dm/prompt',
             timestamp: nowTime(),
           },
         ]);
       }
-    } catch (err) {
-      setDmMessages((prev) => [
-        ...prev,
-        {
-          id: `err-${Date.now()}`,
-          role: 'error',
-          content:
-            err instanceof Error
-              ? err.message
-              : 'No se pudo conectar con /api/dm/prompt',
-          timestamp: nowTime(),
-        },
-      ]);
-    }
-  }, [dmForceNewSession, dmRehydrateContext, vault?.activeCampaign]);
+    },
+    [
+      isDmUnlocked,
+      dmPin,
+      dmForceNewSession,
+      dmRehydrateContext,
+      vault?.activeCampaign,
+      dashboardTab,
+    ]
+  );
+
+  const handleSendSuggestion = useCallback(
+    async (playerName: string, text: string) => {
+      try {
+        const res = await fetch('/api/dm/suggestions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ playerName, text }),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          setDmMessages((prev) => [
+            ...prev,
+            {
+              id: `err-${Date.now()}`,
+              role: 'error',
+              content: errData.error || `Error HTTP ${res.status}`,
+              timestamp: nowTime(),
+            },
+          ]);
+        }
+      } catch {
+        // Ignorar
+      }
+    },
+    []
+  );
+
+  const handleDismissSuggestion = useCallback(
+    async (id: string) => {
+      if (!isDmUnlocked) return;
+      try {
+        await fetch(`/api/dm/suggestions/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          headers: { 'x-dm-pin': dmPin },
+        });
+        setDmSuggestions((prev) => prev.filter((s) => s.id !== id));
+      } catch {
+        // Ignorar
+      }
+    },
+    [isDmUnlocked, dmPin]
+  );
 
   const handleAbortDm = useCallback(async () => {
+    if (!isDmUnlocked) return;
     try {
-      await fetch('/api/dm/abort', { method: 'POST' });
+      await fetch('/api/dm/abort', {
+        method: 'POST',
+        headers: { 'x-dm-pin': dmPin },
+      });
       setDmProcessing(false);
       setDmToolLabel(null);
     } catch {
       // Ignorar
     }
-  }, []);
+  }, [isDmUnlocked, dmPin]);
 
   const handleToggleDmChat = useCallback(() => {
     setIsDmChatOpen((prev) => !prev);
   }, []);
+
+  const handleRequestUnlockDm = useCallback(() => {
+    setPinError(null);
+    setPinInput('');
+    setIsPinModalOpen(true);
+  }, []);
+
+  const handleLockDm = useCallback(() => {
+    setIsDmUnlocked(false);
+    setDmPin('');
+    try {
+      localStorage.removeItem(DM_PIN_STORAGE_KEY);
+    } catch {
+      // Ignorar
+    }
+  }, []);
+
+  const handleSubmitPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const candidate = pinInput.trim();
+    if (!candidate || pinSubmitting) return;
+    setPinSubmitting(true);
+    setPinError(null);
+
+    try {
+      const res = await fetch('/api/dm/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: candidate }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setPinError(errData.error || 'PIN incorrecto.');
+        return;
+      }
+      setDmPin(candidate);
+      setIsDmUnlocked(true);
+      setIsPinModalOpen(false);
+      setPinInput('');
+      try {
+        localStorage.setItem(DM_PIN_STORAGE_KEY, candidate);
+      } catch {
+        // Ignorar
+      }
+    } catch {
+      setPinError('No se pudo validar el PIN con el servidor.');
+    } finally {
+      setPinSubmitting(false);
+    }
+  };
+
+  const handleSendRollToDm = useCallback(
+    (rollText: string) => {
+      handleSendDmPrompt(rollText, false);
+    },
+    [handleSendDmPrompt]
+  );
+
+  const characterNames = useMemo(
+    () => (vault?.characters || []).map((c) => c.name.replace(/_/g, ' ')),
+    [vault?.characters]
+  );
+
+  const dmChatShared: DmChatSharedProps = useMemo(
+    () => ({
+      messages: dmMessages,
+      suggestions: dmSuggestions,
+      characterNames,
+      isProcessing: dmProcessing,
+      activeToolLabel: dmToolLabel,
+      conversationId: dmConversationId,
+      activeCampaign: vault?.activeCampaign,
+      isDmUnlocked,
+      onRequestUnlockDm: handleRequestUnlockDm,
+      onSendPrompt: handleSendDmPrompt,
+      onSendSuggestion: handleSendSuggestion,
+      onDismissSuggestion: handleDismissSuggestion,
+      onRefreshContext: handleRefreshDmContext,
+      onResetSession: handleResetDmSession,
+      onAbort: handleAbortDm,
+    }),
+    [
+      dmMessages,
+      dmSuggestions,
+      characterNames,
+      dmProcessing,
+      dmToolLabel,
+      dmConversationId,
+      vault?.activeCampaign,
+      isDmUnlocked,
+      handleRequestUnlockDm,
+      handleSendDmPrompt,
+      handleSendSuggestion,
+      handleDismissSuggestion,
+      handleRefreshDmContext,
+      handleResetDmSession,
+      handleAbortDm,
+    ]
+  );
 
   // Atajo global Ctrl + K para abrir el buscador rápido y ESC para cerrar modales
   useEffect(() => {
@@ -351,9 +611,9 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col text-slate-100">
-      {/* Barra Superior Táctica (Header HUD) */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/85 backdrop-blur-md px-4 lg:px-6 py-3">
-        <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
+      {/* Barra Superior Táctica (Header HUD) — ocupa todo el ancho de la pantalla */}
+      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md px-4 lg:px-8 pt-3 pb-0">
+        <div className="w-full flex flex-wrap items-center justify-between gap-3 pb-3">
           {/* Identidad del HUD */}
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center shadow-inner">
@@ -415,13 +675,15 @@ export const App: React.FC = () => {
                 id="campaign-selector"
                 value={vault.activeCampaign || ''}
                 onChange={(e) => handleCampaignChange(e.target.value)}
-                disabled={!vault.campaigns || vault.campaigns.length === 0}
+                disabled={!isDmUnlocked || !vault.campaigns || vault.campaigns.length === 0}
                 title={
-                  vault.activeCampaign
+                  !isDmUnlocked
+                    ? 'Solo el DM (con PIN) puede cambiar la campaña activa'
+                    : vault.activeCampaign
                     ? `Campaña activa: Campañas/${vault.activeCampaign}`
                     : 'No se encontraron campañas en Campañas/'
                 }
-                className="bg-transparent text-xs font-medium text-amber-200 focus:outline-none cursor-pointer pr-1 max-w-[180px] sm:max-w-[220px] truncate"
+                className="bg-transparent text-xs font-medium text-amber-200 focus:outline-none cursor-pointer disabled:cursor-default disabled:opacity-80 pr-1 max-w-[180px] sm:max-w-[220px] truncate"
               >
                 {vault.campaigns && vault.campaigns.length > 0 ? (
                   vault.campaigns.map((camp) => (
@@ -440,6 +702,34 @@ export const App: React.FC = () => {
                 )}
               </select>
             </div>
+
+            {/* Botón de Rol: Modo Jugador vs DM (con PIN) */}
+            <button
+              type="button"
+              onClick={isDmUnlocked ? handleLockDm : handleRequestUnlockDm}
+              title={
+                isDmUnlocked
+                  ? 'Modo DM desbloqueado (clic para volver a Modo Jugador)'
+                  : 'Modo Jugador (solo lectura) — Clic para ingresar PIN de DM'
+              }
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all ${
+                isDmUnlocked
+                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200 hover:bg-amber-500/30'
+                  : 'bg-slate-900 border-slate-700/90 text-slate-300 hover:border-amber-500/40 hover:text-amber-200'
+              }`}
+            >
+              {isDmUnlocked ? (
+                <>
+                  <Unlock className="w-3.5 h-3.5 text-amber-300" />
+                  <span className="hidden sm:inline">DM Activo</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-3.5 h-3.5 text-slate-400" />
+                  <span className="hidden sm:inline">Modo Jugador</span>
+                </>
+              )}
+            </button>
 
             {/* Indicador de Estado de Conexión con Destello en Vivo */}
             <div
@@ -475,6 +765,83 @@ export const App: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {/* Barra de Pestañas Principales del Dashboard */}
+        <nav className="w-full flex items-center gap-1.5 overflow-x-auto border-t border-slate-800/60 pt-2">
+          {(
+            [
+              {
+                id: 'overview',
+                label: 'Vista General',
+                icon: LayoutDashboard,
+                badge: null,
+              },
+              {
+                id: 'characters',
+                label: 'Personajes',
+                icon: Users,
+                badge: vault.characters.length,
+              },
+              {
+                id: 'log',
+                label: 'Registro y Mundo',
+                icon: ScrollText,
+                badge: vault.activeSession?.liveFeed.length ?? 0,
+              },
+              {
+                id: 'quests',
+                label: 'Misiones y Reglas',
+                icon: Compass,
+                badge: vault.quests.length,
+              },
+              {
+                id: 'dm-chat',
+                label: 'Chat DM',
+                icon: MessageSquare,
+                badge:
+                  dmSuggestions.length > 0
+                    ? `${dmMessages.length} • +${dmSuggestions.length} sug.`
+                    : dmMessages.length,
+                highlightBadge: dmSuggestions.length > 0,
+              },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = dashboardTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setDashboardTab(tab.id)}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-t-xl text-xs font-bold border-b-2 transition-all whitespace-nowrap ${
+                  active
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-400'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60 border-transparent'
+                }`}
+              >
+                <Icon
+                  className={`w-3.5 h-3.5 ${
+                    active ? 'text-amber-400' : 'text-slate-400'
+                  }`}
+                />
+                <span>{tab.label}</span>
+                {tab.badge !== null && (
+                  <span
+                    className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full border ${
+                      'highlightBadge' in tab && tab.highlightBadge
+                        ? 'bg-amber-400 text-slate-950 border-amber-300 font-extrabold animate-pulse'
+                        : active
+                        ? 'bg-slate-950 text-amber-300 border-amber-500/40'
+                        : 'bg-slate-900 text-slate-400 border-slate-800'
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
       </header>
 
       {/* Rastreador de Combate en vivo (visible solo cuando combateActivo === true) */}
@@ -484,69 +851,187 @@ export const App: React.FC = () => {
         onSelectEntity={(name) => setSelectedEntity(name)}
       />
 
-      {/* Grid Táctico Principal de 3 Columnas */}
-      <main className="flex-1 max-w-[1600px] w-full mx-auto p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Columna Izquierda: Grupo de Personajes (3 cols) */}
-        <div className="lg:col-span-3 space-y-4">
-          <PartyPanel
+      {/* Contenedor Principal a Pantalla Completa según la Pestaña Activa */}
+      <main className="flex-1 w-full p-4 lg:px-8 lg:py-6">
+        {dashboardTab === 'overview' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Columna Izquierda: Grupo de Personajes (3 cols) */}
+            <div className="lg:col-span-3 space-y-4">
+              <PartyPanel
+                characters={vault.characters}
+                entities={vault.entities}
+                conditionsMap={vault.rules?.conditionsMap || {}}
+                onSelectEntity={(name) => setSelectedEntity(name)}
+                onSendPrompt={isDmUnlocked ? handleSendDmPrompt : undefined}
+              />
+
+              {/* Tarjeta de Entidades del Mundo Indexadas */}
+              <section className="rounded-xl border border-slate-800/90 bg-slate-900/75 p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Map className="w-4 h-4 text-amber-400" />
+                    <h2 className="font-display text-xs uppercase tracking-wider font-bold text-amber-300/90">
+                      Atlas del Mundo
+                    </h2>
+                  </div>
+                  <span className="font-mono text-[11px] text-slate-400">Mundo/**</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {vault.entityList
+                    .filter((e) => e.category !== 'Regla' && e.category !== 'Personaje')
+                    .map((ent) => (
+                      <button
+                        key={ent.id}
+                        type="button"
+                        onClick={() => setSelectedEntity(ent.name)}
+                        className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-950/80 hover:bg-amber-500/20 text-slate-200 hover:text-amber-300 border border-slate-800 hover:border-amber-500/40 transition-all"
+                      >
+                        {ent.name}
+                      </button>
+                    ))}
+                </div>
+              </section>
+            </div>
+
+            {/* Columna Central: Feed de Sesión Activa en Tiempo Real (6 cols) */}
+            <div className="lg:col-span-6">
+              <SessionFeed
+                session={vault.activeSession}
+                sessions={vault.sessions}
+                entities={vault.entities}
+                mapa={vault.mapa || { nodos: [], aristas: [] }}
+                onSelectEntity={(name) => setSelectedEntity(name)}
+                dmChat={dmChatShared}
+              />
+            </div>
+
+            {/* Columna Derecha: Bandeja de Dados, QuestTracker y Motor de Reglas 5e (3 cols) */}
+            <div className="lg:col-span-3 space-y-4">
+              <DiceRoller
+                onSendToDm={isDmUnlocked ? handleSendRollToDm : undefined}
+              />
+              <QuestTracker
+                quests={vault.quests}
+                rules={vault.rules}
+                entities={vault.entities}
+                onSelectEntity={(name) => setSelectedEntity(name)}
+              />
+            </div>
+          </div>
+        )}
+
+        {dashboardTab === 'characters' && (
+          <CharactersView
             characters={vault.characters}
             entities={vault.entities}
             conditionsMap={vault.rules?.conditionsMap || {}}
             onSelectEntity={(name) => setSelectedEntity(name)}
-            onSendPrompt={handleSendDmPrompt}
+            onSendPrompt={isDmUnlocked ? handleSendDmPrompt : undefined}
+            onSuggestAction={handleSendSuggestion}
           />
+        )}
 
-          {/* Tarjeta de Entidades del Mundo Indexadas */}
-          <section className="rounded-xl border border-slate-800/90 bg-slate-900/75 p-4 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Map className="w-4 h-4 text-amber-400" />
-                <h2 className="font-display text-xs uppercase tracking-wider font-bold text-amber-300/90">
-                  Atlas del Mundo
-                </h2>
-              </div>
-              <span className="font-mono text-[11px] text-slate-400">Mundo/**</span>
+        {dashboardTab === 'log' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-9">
+              <SessionFeed
+                session={vault.activeSession}
+                sessions={vault.sessions}
+                entities={vault.entities}
+                mapa={vault.mapa || { nodos: [], aristas: [] }}
+                onSelectEntity={(name) => setSelectedEntity(name)}
+                dmChat={dmChatShared}
+              />
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {vault.entityList
-                .filter((e) => e.category !== 'Regla' && e.category !== 'Personaje')
-                .map((ent) => (
-                  <button
-                    key={ent.id}
-                    type="button"
-                    onClick={() => setSelectedEntity(ent.name)}
-                    className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-950/80 hover:bg-amber-500/20 text-slate-200 hover:text-amber-300 border border-slate-800 hover:border-amber-500/40 transition-all"
-                  >
-                    {ent.name}
-                  </button>
-                ))}
+            <div className="lg:col-span-3 space-y-4">
+              <section className="rounded-xl border border-slate-800/90 bg-slate-900/75 p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Map className="w-4 h-4 text-amber-400" />
+                    <h2 className="font-display text-xs uppercase tracking-wider font-bold text-amber-300/90">
+                      Atlas del Mundo
+                    </h2>
+                  </div>
+                  <span className="font-mono text-[11px] text-slate-400">Mundo/**</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {vault.entityList
+                    .filter((e) => e.category !== 'Regla' && e.category !== 'Personaje')
+                    .map((ent) => (
+                      <button
+                        key={ent.id}
+                        type="button"
+                        onClick={() => setSelectedEntity(ent.name)}
+                        className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-950/80 hover:bg-amber-500/20 text-slate-200 hover:text-amber-300 border border-slate-800 hover:border-amber-500/40 transition-all"
+                      >
+                        {ent.name}
+                      </button>
+                    ))}
+                </div>
+              </section>
             </div>
-          </section>
-        </div>
+          </div>
+        )}
 
-        {/* Columna Central: Feed de Sesión Activa en Tiempo Real (6 cols) */}
-        <div className="lg:col-span-6">
-          <SessionFeed
-            session={vault.activeSession}
-            sessions={vault.sessions}
-            entities={vault.entities}
-            mapa={vault.mapa || { nodos: [], aristas: [] }}
-            onSelectEntity={(name) => setSelectedEntity(name)}
-          />
-        </div>
+        {dashboardTab === 'quests' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-9">
+              <QuestTracker
+                quests={vault.quests}
+                rules={vault.rules}
+                entities={vault.entities}
+                onSelectEntity={(name) => setSelectedEntity(name)}
+              />
+            </div>
+            <div className="lg:col-span-3 space-y-4">
+              <section className="rounded-xl border border-slate-800/90 bg-slate-900/75 p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Map className="w-4 h-4 text-amber-400" />
+                    <h2 className="font-display text-xs uppercase tracking-wider font-bold text-amber-300/90">
+                      Atlas del Mundo
+                    </h2>
+                  </div>
+                  <span className="font-mono text-[11px] text-slate-400">Mundo/**</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {vault.entityList
+                    .filter((e) => e.category !== 'Regla' && e.category !== 'Personaje')
+                    .map((ent) => (
+                      <button
+                        key={ent.id}
+                        type="button"
+                        onClick={() => setSelectedEntity(ent.name)}
+                        className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-950/80 hover:bg-amber-500/20 text-slate-200 hover:text-amber-300 border border-slate-800 hover:border-amber-500/40 transition-all"
+                      >
+                        {ent.name}
+                      </button>
+                    ))}
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
 
-        {/* Columna Derecha: Bandeja de Dados, QuestTracker y Motor de Reglas 5e (3 cols) */}
-        <div className="lg:col-span-3 space-y-4">
-          <DiceRoller
-            onSendToDm={(rollText) => handleSendDmPrompt(rollText, false)}
-          />
-          <QuestTracker
-            quests={vault.quests}
-            rules={vault.rules}
-            entities={vault.entities}
-            onSelectEntity={(name) => setSelectedEntity(name)}
-          />
-        </div>
+        {dashboardTab === 'dm-chat' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-9">
+              <DmChatView {...dmChatShared} fullScreen />
+            </div>
+            <div className="lg:col-span-3 space-y-4">
+              <DiceRoller
+                onSendToDm={isDmUnlocked ? handleSendRollToDm : undefined}
+              />
+              <PartyPanel
+                characters={vault.characters}
+                entities={vault.entities}
+                conditionsMap={vault.rules?.conditionsMap || {}}
+                onSelectEntity={(name) => setSelectedEntity(name)}
+                onSendPrompt={isDmUnlocked ? handleSendDmPrompt : undefined}
+              />
+            </div>
+          </div>
+        )}
       </main>
 
       {/* Drawer Lateral para [[WikiLinks]] y Modal Buscador (Ctrl+K) */}
@@ -563,18 +1048,73 @@ export const App: React.FC = () => {
 
       {/* Consola de Chat Interactiva con el Dungeon Master (agy) */}
       <DmChatPanel
-        messages={dmMessages}
-        isProcessing={dmProcessing}
-        activeToolLabel={dmToolLabel}
-        conversationId={dmConversationId}
-        activeCampaign={vault.activeCampaign}
+        {...dmChatShared}
         isOpen={isDmChatOpen}
         onToggleOpen={handleToggleDmChat}
-        onSendPrompt={handleSendDmPrompt}
-        onRefreshContext={handleRefreshDmContext}
-        onResetSession={handleResetDmSession}
-        onAbort={handleAbortDm}
       />
+
+      {/* Modal de PIN para desbloquear modo Dungeon Master */}
+      {isPinModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setIsPinModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-amber-500/40 bg-slate-900 p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-5 h-5 text-amber-400" />
+                <h3 className="font-display text-sm font-bold text-amber-300">
+                  Desbloquear Modo DM
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPinModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Ingresa el <code className="text-amber-300">DM_PIN</code> configurado en el servidor para enviar comandos a <code className="text-amber-300">agy</code>, subir niveles y cambiar de campaña.
+            </p>
+
+            <form onSubmit={handleSubmitPin} className="space-y-3">
+              <input
+                type="password"
+                autoFocus
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder="PIN del Dungeon Master"
+                className="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none"
+              />
+              {pinError && (
+                <p className="text-xs text-rose-400 font-medium">{pinError}</p>
+              )}
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsPinModalOpen(false)}
+                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={!pinInput.trim() || pinSubmitting}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-40"
+                >
+                  {pinSubmitting ? 'Validando...' : 'Desbloquear'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
