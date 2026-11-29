@@ -281,10 +281,10 @@ const DmChatSurface: React.FC<DmChatSurfaceProps> = ({
     <div
       className={
         variant === 'fullscreen'
-          ? 'rounded-2xl border border-amber-500/35 bg-slate-900/90 flex flex-col overflow-hidden h-[calc(100vh-175px)] min-h-[540px] shadow-2xl'
+          ? 'rounded-2xl leather-panel flex flex-col overflow-hidden h-[calc(100vh-175px)] min-h-[540px] shadow-2xl'
           : variant === 'embedded'
-          ? 'rounded-xl border border-amber-500/30 bg-slate-950/60 flex flex-col overflow-hidden h-[72vh] min-h-[480px]'
-          : `mb-2 rounded-2xl border border-amber-500/40 bg-slate-900/95 backdrop-blur-xl shadow-[0_12px_45px_rgba(0,0,0,0.75)] flex flex-col overflow-hidden transition-all duration-200 ${
+          ? 'rounded-xl leather-panel flex flex-col overflow-hidden h-[72vh] min-h-[480px]'
+          : `mb-2 rounded-2xl leather-panel backdrop-blur-xl shadow-[0_12px_45px_rgba(0,0,0,0.75)] flex flex-col overflow-hidden transition-all duration-200 ${
               isExpanded
                 ? 'w-[95vw] sm:w-[760px] lg:w-[960px] h-[84vh]'
                 : 'w-[92vw] sm:w-[500px] md:w-[560px] h-[580px] max-h-[78vh]'
@@ -292,7 +292,7 @@ const DmChatSurface: React.FC<DmChatSurfaceProps> = ({
       }
     >
       {/* Cabecera */}
-      <div className="px-4 py-3 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between gap-2">
+      <div className="px-4 py-3 crimson-banner border-x-0 border-t-0 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <div className="w-7 h-7 rounded-lg bg-amber-500/15 border border-amber-500/40 flex items-center justify-center shrink-0">
             <Sparkles className="w-4 h-4 text-amber-400" />
@@ -668,12 +668,12 @@ export const DmChatPanel: React.FC<DmChatPanelProps> = React.memo(({
       <button
         type="button"
         onClick={onToggleOpen}
-        className={`flex items-center gap-2 px-4 py-2.5 rounded-full border shadow-xl text-xs font-bold transition-all ${
+        className={`flex items-center gap-2 px-4 py-2.5 rounded-full shadow-xl text-xs font-display font-extrabold transition-all ${
           shared.isProcessing
-            ? 'bg-amber-500 text-slate-950 border-amber-300 animate-pulse'
+            ? 'brass-btn animate-pulse'
             : isOpen
-            ? 'bg-slate-900 text-amber-300 border-amber-500/50 hover:bg-slate-800'
-            : 'bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-300'
+            ? 'brass-btn-dark'
+            : 'brass-btn'
         }`}
       >
         {shared.isProcessing ? (

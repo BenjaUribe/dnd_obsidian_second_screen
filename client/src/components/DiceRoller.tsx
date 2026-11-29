@@ -19,7 +19,15 @@ interface RollResult {
   timestamp: string;
 }
 
-const DICE_OPTIONS: DieType[] = [4, 6, 8, 10, 12, 20, 100];
+const DICE_OPTIONS: { die: DieType; gem: string }[] = [
+  { die: 4, gem: 'from-sky-700 to-sky-950 border-sky-400/60 text-sky-100' },
+  { die: 6, gem: 'from-rose-700 to-rose-950 border-rose-400/60 text-rose-100' },
+  { die: 8, gem: 'from-amber-600 to-amber-950 border-amber-300/60 text-amber-100' },
+  { die: 10, gem: 'from-stone-300 to-stone-500 border-stone-200/80 text-stone-950' },
+  { die: 12, gem: 'from-orange-700 to-amber-950 border-orange-400/60 text-orange-100' },
+  { die: 20, gem: 'from-purple-700 to-purple-950 border-purple-400/70 text-purple-100' },
+  { die: 100, gem: 'from-emerald-700 to-emerald-950 border-emerald-400/60 text-emerald-100' },
+];
 
 /**
  * Generador criptográficamente seguro (CSPRNG) sin sesgo de módulo (rejection sampling).
@@ -119,55 +127,55 @@ export const DiceRoller: React.FC<DiceRollerProps> = ({ onSendToDm }) => {
   };
 
   return (
-    <section className="rounded-xl border border-slate-800/90 bg-slate-900/75 backdrop-blur-md shadow-lg overflow-hidden">
+    <section className="rounded-xl leather-panel overflow-hidden">
       {/* Cabecera tipo Acordeón */}
       <button
         type="button"
         onClick={() => setCollapsed((prev) => !prev)}
-        className="w-full p-3.5 bg-slate-950/60 border-b border-slate-800/80 flex items-center justify-between text-left hover:bg-slate-900/80 transition-colors"
+        className="w-full p-3.5 bg-black/35 border-b border-[#8c6223]/45 flex items-center justify-between text-left hover:bg-black/50 transition-colors"
       >
         <div className="flex items-center gap-2">
-          <Dices className="w-4 h-4 text-amber-400" />
-          <h2 className="font-display text-sm uppercase tracking-wider font-bold text-amber-300/90">
+          <Dices className="w-4 h-4 text-[#e0b861]" />
+          <h2 className="font-display text-sm uppercase tracking-wider font-bold text-[#f3d99d]">
             Bandeja de Dados
           </h2>
         </div>
 
         <div className="flex items-center gap-2">
           {collapsed && latest && (
-            <span className="font-mono text-xs px-2 py-0.5 rounded bg-slate-900 border border-amber-500/40 text-amber-300">
+            <span className="font-mono text-xs px-2 py-0.5 rounded bg-[#140d09] border border-[#c89b3c]/50 text-[#f0cb75]">
               {latest.count}d{latest.die}: <strong>{latest.total}</strong>
             </span>
           )}
           <span
-            className="text-[10px] font-mono text-emerald-400/90 bg-emerald-950/50 border border-emerald-500/30 px-2 py-0.5 rounded"
+            className="text-[10px] font-mono text-[#a6efc0] bg-[#183825] border border-[#2f7a4d] px-2 py-0.5 rounded"
             title="Web Crypto API (CSPRNG) sin sesgo de módulo"
           >
             CSPRNG
           </span>
           {collapsed ? (
-            <ChevronRight className="w-4 h-4 text-slate-400" />
+            <ChevronRight className="w-4 h-4 text-[#c8a870]" />
           ) : (
-            <ChevronDown className="w-4 h-4 text-slate-400" />
+            <ChevronDown className="w-4 h-4 text-[#c8a870]" />
           )}
         </div>
       </button>
 
       {!collapsed && (
         <div className="p-3.5 space-y-3">
-        {/* Selector rápido de dados */}
+        {/* Selector rápido de dados estilo gemas */}
         <div className="grid grid-cols-7 gap-1">
-          {DICE_OPTIONS.map((d) => {
+          {DICE_OPTIONS.map(({ die: d, gem }) => {
             const active = selectedDie === d;
             return (
               <button
                 key={d}
                 type="button"
                 onClick={() => setSelectedDie(d)}
-                className={`py-1.5 rounded-lg font-mono text-xs font-bold transition-all border ${
+                className={`py-2 rounded-lg font-mono text-xs font-extrabold transition-all border bg-gradient-to-b ${gem} ${
                   active
-                    ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-sm'
-                    : 'bg-slate-950/80 text-slate-300 border-slate-800 hover:border-amber-500/40 hover:text-amber-200'
+                    ? 'ring-2 ring-[#f3d58d] scale-105 shadow-[0_0_12px_rgba(224,184,97,0.55)]'
+                    : 'opacity-80 hover:opacity-100'
                 }`}
               >
                 d{d}
@@ -178,44 +186,44 @@ export const DiceRoller: React.FC<DiceRollerProps> = ({ onSendToDm }) => {
 
         {/* Controles de Cantidad, Modificador y Ventaja/Desventaja */}
         <div className="grid grid-cols-2 gap-2 text-xs">
-          <div className="flex items-center justify-between bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-1.5">
-            <span className="text-slate-400">Dados:</span>
+          <div className="flex items-center justify-between bg-[#120c08]/90 border border-[#8c6223]/45 rounded-lg px-2.5 py-1.5">
+            <span className="text-[#c8b08a]">Dados:</span>
             <div className="flex items-center gap-1.5 font-mono">
               <button
                 type="button"
                 onClick={() => setCount((c) => Math.max(1, c - 1))}
-                className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                className="w-5 h-5 rounded brass-btn-dark font-bold"
               >
                 -
               </button>
-              <span className="w-4 text-center font-bold text-slate-100">{count}</span>
+              <span className="w-4 text-center font-bold text-[#f8e7c4]">{count}</span>
               <button
                 type="button"
                 onClick={() => setCount((c) => Math.min(20, c + 1))}
-                className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                className="w-5 h-5 rounded brass-btn-dark font-bold"
               >
                 +
               </button>
             </div>
           </div>
 
-          <div className="flex items-center justify-between bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-1.5">
-            <span className="text-slate-400">Mod:</span>
+          <div className="flex items-center justify-between bg-[#120c08]/90 border border-[#8c6223]/45 rounded-lg px-2.5 py-1.5">
+            <span className="text-[#c8b08a]">Mod:</span>
             <div className="flex items-center gap-1.5 font-mono">
               <button
                 type="button"
                 onClick={() => setModifier((m) => m - 1)}
-                className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                className="w-5 h-5 rounded brass-btn-dark font-bold"
               >
                 -
               </button>
-              <span className="w-6 text-center font-bold text-amber-300">
+              <span className="w-6 text-center font-bold text-[#f0cb75]">
                 {modifier >= 0 ? `+${modifier}` : modifier}
               </span>
               <button
                 type="button"
                 onClick={() => setModifier((m) => m + 1)}
-                className="w-5 h-5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                className="w-5 h-5 rounded brass-btn-dark font-bold"
               >
                 +
               </button>
@@ -227,9 +235,9 @@ export const DiceRoller: React.FC<DiceRollerProps> = ({ onSendToDm }) => {
         <div className="grid grid-cols-3 gap-1.5 text-[11px]">
           {(
             [
-              ['normal', 'Normal', 'bg-slate-800 text-slate-100 border-slate-600'],
-              ['advantage', 'Ventaja', 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50'],
-              ['disadvantage', 'Desventaja', 'bg-rose-500/20 text-rose-300 border-rose-500/50'],
+              ['normal', 'Normal', 'bg-[#3a291d] text-[#f8e5b8] border-[#c89b3c]'],
+              ['advantage', 'Ventaja', 'bg-[#1a3d28] text-[#a7f3c4] border-[#3d945f]'],
+              ['disadvantage', 'Desventaja', 'bg-[#4f1919] text-[#fecaca] border-[#b43c3c]'],
             ] as const
           ).map(([mKey, label, activeCls]) => {
             const disabled = selectedDie !== 20 || count !== 1;
@@ -248,7 +256,7 @@ export const DiceRoller: React.FC<DiceRollerProps> = ({ onSendToDm }) => {
                 className={`py-1 rounded-lg font-semibold border transition-all disabled:opacity-35 ${
                   isActive
                     ? activeCls
-                    : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:text-slate-200'
+                    : 'bg-[#140d09]/80 text-[#b79d77] border-[#6e4d20]/45 hover:text-[#f3dcab]'
                 }`}
               >
                 {label}
@@ -257,13 +265,13 @@ export const DiceRoller: React.FC<DiceRollerProps> = ({ onSendToDm }) => {
           })}
         </div>
 
-        {/* Botón principal de Lanzar */}
+        {/* Botón principal de Lanzar estilo bronce rúnico */}
         <button
           type="button"
           onClick={() => handleRoll()}
-          className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-display font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-md transition-colors"
+          className="w-full py-2.5 rounded-xl brass-btn font-display font-extrabold text-xs uppercase tracking-widest flex items-center justify-center gap-2 transition-all"
         >
-          <Sparkles className="w-3.5 h-3.5" />
+          <Sparkles className="w-3.5 h-3.5 text-[#5c1916]" />
           <span>
             Lanzar {selectedDie === 20 && count === 1 ? '1' : count}d{selectedDie}
             {modifier !== 0 ? (modifier > 0 ? ` + ${modifier}` : ` - ${Math.abs(modifier)}`) : ''}
@@ -275,15 +283,19 @@ export const DiceRoller: React.FC<DiceRollerProps> = ({ onSendToDm }) => {
           <div
             className={`rounded-xl border p-3 transition-all ${
               latest.isCrit
-                ? 'bg-amber-500/15 border-amber-400 shadow-[0_0_15px_rgba(245,196,81,0.25)]'
+                ? 'bg-[#3d2911] border-[#f0cb75] shadow-[0_0_16px_rgba(224,184,97,0.35)]'
                 : latest.isFumble
-                ? 'bg-rose-950/50 border-rose-500/60'
-                : 'bg-slate-950/80 border-slate-800'
+                ? 'bg-[#451313] border-[#c44545]'
+                : 'parchment-card'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
               <div>
-                <div className="text-[11px] text-slate-400 font-mono">
+                <div
+                  className={`text-[11px] font-mono ${
+                    latest.isCrit || latest.isFumble ? 'text-[#e8cfa0]' : 'text-[#5c412b]'
+                  }`}
+                >
                   {latest.count}d{latest.die}
                   {latest.mode === 'advantage'
                     ? ' • Ventaja'
@@ -299,23 +311,29 @@ export const DiceRoller: React.FC<DiceRollerProps> = ({ onSendToDm }) => {
                 <div className="flex items-center gap-2 mt-0.5 text-xs font-mono">
                   {latest.mode !== 'normal' ? (
                     <>
-                      <span className="text-emerald-300 font-bold">
+                      <span className="text-emerald-700 font-bold">
                         {latest.keptRolls[0]}
                       </span>
-                      <span className="text-slate-500 line-through">
+                      <span className="opacity-60 line-through">
                         {latest.discardedRoll}
                       </span>
                     </>
                   ) : (
-                    <span className="text-slate-300">[{latest.rolls.join(', ')}]</span>
+                    <span
+                      className={
+                        latest.isCrit || latest.isFumble ? 'text-[#f8e7c4]' : 'text-[#3a2617]'
+                      }
+                    >
+                      [{latest.rolls.join(', ')}]
+                    </span>
                   )}
                   {latest.isCrit && (
-                    <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-400 text-slate-950">
+                    <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[#e0b861] text-[#1d1208]">
                       ¡20 Natural!
                     </span>
                   )}
                   {latest.isFumble && (
-                    <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-500 text-white">
+                    <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[#991b1b] text-white">
                       ¡1 Natural!
                     </span>
                   )}
@@ -326,10 +344,10 @@ export const DiceRoller: React.FC<DiceRollerProps> = ({ onSendToDm }) => {
                 <span
                   className={`font-mono text-2xl font-extrabold ${
                     latest.isCrit
-                      ? 'text-amber-300'
+                      ? 'text-[#f5d580]'
                       : latest.isFumble
-                      ? 'text-rose-400'
-                      : 'text-slate-100'
+                      ? 'text-rose-300'
+                      : 'text-[#2b1e14]'
                   }`}
                 >
                   {latest.total}
@@ -339,7 +357,7 @@ export const DiceRoller: React.FC<DiceRollerProps> = ({ onSendToDm }) => {
                     type="button"
                     onClick={() => onSendToDm(formatRollSummary(latest))}
                     title="Enviar resultado al chat del DM"
-                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-amber-500/20 text-slate-300 hover:text-amber-300 border border-slate-700"
+                    className="p-1.5 rounded-lg brass-btn-dark"
                   >
                     <Send className="w-3.5 h-3.5" />
                   </button>
@@ -351,13 +369,13 @@ export const DiceRoller: React.FC<DiceRollerProps> = ({ onSendToDm }) => {
 
         {/* Mini Historial */}
         {history.length > 1 && (
-          <div className="pt-1 border-t border-slate-800/70 space-y-1">
-            <div className="flex items-center justify-between text-[10px] text-slate-500 uppercase font-bold">
+          <div className="pt-1.5 border-t border-[#8c6223]/30 space-y-1">
+            <div className="flex items-center justify-between text-[10px] text-[#b79d77] uppercase font-bold">
               <span>Últimas tiradas</span>
               <button
                 type="button"
                 onClick={() => setHistory([])}
-                className="hover:text-slate-300 inline-flex items-center gap-1"
+                className="hover:text-[#f3dcab] inline-flex items-center gap-1"
               >
                 <RotateCcw className="w-2.5 h-2.5" />
                 <span>Limpiar</span>
@@ -368,10 +386,10 @@ export const DiceRoller: React.FC<DiceRollerProps> = ({ onSendToDm }) => {
                 <span
                   key={item.id}
                   title={formatRollSummary(item)}
-                  className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-950/70 border border-slate-800 text-slate-300"
+                  className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#140d09]/80 border border-[#8c6223]/40 text-[#e8cfa0]"
                 >
                   {item.count}d{item.die}:{' '}
-                  <strong className="text-amber-300">{item.total}</strong>
+                  <strong className="text-[#f0cb75]">{item.total}</strong>
                 </span>
               ))}
             </div>

@@ -98,6 +98,7 @@ export interface CharacterSheet {
   spellcasting: SpellcastingInfo | null;
   conditions: string[];
   backgroundNotes: string;
+  portraitUrl?: string;
   extraFields: Record<string, string>;
   rawContent: string;
   frontmatter: Record<string, unknown>;

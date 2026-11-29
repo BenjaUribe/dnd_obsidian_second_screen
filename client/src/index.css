@@ -4,25 +4,32 @@
 
 @layer base {
   :root {
-    --scrollbar-thumb: #64748b;
-    --scrollbar-thumb-hover: #d4af37;
-    --scrollbar-track: rgba(15, 23, 42, 0.6);
+    --scrollbar-thumb: #8c6223;
+    --scrollbar-thumb-hover: #d4a94d;
+    --scrollbar-track: rgba(24, 16, 11, 0.75);
   }
 
   body {
-    background-color: #070a0f;
-    background-image: 
-      radial-gradient(circle at 15% 10%, rgba(212, 175, 55, 0.06), transparent 35%),
-      radial-gradient(circle at 85% 85%, rgba(56, 189, 248, 0.05), transparent 40%);
+    background-color: #140e0a;
+    background-image:
+      radial-gradient(circle at 18% 12%, rgba(212, 169, 77, 0.10), transparent 38%),
+      radial-gradient(circle at 82% 88%, rgba(139, 30, 30, 0.12), transparent 42%),
+      repeating-linear-gradient(
+        90deg,
+        rgba(38, 25, 17, 0.45) 0px,
+        rgba(38, 25, 17, 0.45) 2px,
+        rgba(20, 14, 10, 0.55) 2px,
+        rgba(20, 14, 10, 0.55) 6px
+      );
+    color: #f3e5c8;
   }
 
-  /* Custom subtle dark scrollbar */
+  /* Custom antique brass scrollbar */
   * {
     scrollbar-width: thin;
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   }
 
-  /* Legacy fallback for WebKit/Blink browsers without scrollbar-color */
   @supports not (scrollbar-color: auto) {
     * {
       scrollbar-width: auto;
@@ -45,15 +52,98 @@
   }
 }
 
+@layer components {
+  /* Superficie principal de pergamino envejecido */
+  .parchment-panel {
+    background:
+      radial-gradient(circle at 15% 20%, rgba(255, 250, 232, 0.45), transparent 45%),
+      radial-gradient(circle at 85% 80%, rgba(168, 125, 65, 0.25), transparent 50%),
+      linear-gradient(155deg, #efe0be 0%, #e4cfa2 52%, #d5b984 100%);
+    border: 1.5px solid #9c7235;
+    box-shadow:
+      inset 0 0 26px rgba(96, 60, 22, 0.26),
+      inset 0 1px 0 rgba(255, 248, 226, 0.65),
+      0 8px 24px rgba(0, 0, 0, 0.55);
+    color: #2b1e14;
+  }
+
+  /* Tarjeta secundaria de pergamino claro */
+  .parchment-card {
+    background: linear-gradient(180deg, #f5e9cc 0%, #e8d4aa 100%);
+    border: 1px solid #b89154;
+    box-shadow:
+      inset 0 0 14px rgba(116, 74, 30, 0.14),
+      0 2px 6px rgba(24, 14, 6, 0.28);
+    color: #2b1e14;
+  }
+
+  /* Panel de cuero oscuro y madera tallada */
+  .leather-panel {
+    background:
+      radial-gradient(circle at 50% 0%, rgba(212, 169, 77, 0.1), transparent 60%),
+      linear-gradient(165deg, #281c15 0%, #1a120d 55%, #120c08 100%);
+    border: 1.5px solid rgba(196, 148, 68, 0.48);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 225, 160, 0.14),
+      inset 0 0 20px rgba(0, 0, 0, 0.5),
+      0 8px 24px rgba(0, 0, 0, 0.6);
+    color: #f3e5c8;
+  }
+
+  /* Estandarte carmesí con borde dorado */
+  .crimson-banner {
+    background:
+      radial-gradient(circle at 80% 50%, rgba(212, 169, 77, 0.18), transparent 45%),
+      linear-gradient(180deg, #5c1916 0%, #3d0f0d 100%);
+    border: 1.5px solid #c89b3c;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 220, 140, 0.25),
+      0 4px 12px rgba(0, 0, 0, 0.5);
+    color: #f8e5b8;
+  }
+
+  /* Botón metálico de bronce / oro antiguo */
+  .brass-btn {
+    background: linear-gradient(180deg, #e0b861 0%, #b58430 55%, #8d611c 100%);
+    border: 1px solid #f5d88c;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 245, 200, 0.55),
+      0 2px 6px rgba(0, 0, 0, 0.45);
+    color: #1d1208;
+  }
+  .brass-btn:hover {
+    background: linear-gradient(180deg, #ecc774 0%, #c4923a 55%, #9d6d22 100%);
+  }
+
+  /* Botón oscuro con marco de bronce */
+  .brass-btn-dark {
+    background: linear-gradient(180deg, #2d2018 0%, #1b130e 100%);
+    border: 1px solid rgba(196, 148, 68, 0.55);
+    box-shadow: inset 0 1px 0 rgba(255, 220, 145, 0.12);
+    color: #f3dcab;
+  }
+  .brass-btn-dark:hover {
+    border-color: #e0b861;
+    background: linear-gradient(180deg, #3a2a1f 0%, #241912 100%);
+  }
+
+  /* Escudo para puntuaciones de característica */
+  .shield-stat {
+    clip-path: polygon(0% 0%, 100% 0%, 100% 74%, 50% 100%, 0% 74%);
+    background: linear-gradient(180deg, #35271e 0%, #1c140f 100%);
+    box-shadow: inset 0 1px 0 rgba(240, 198, 110, 0.35);
+  }
+}
+
 @keyframes pulse-flash {
   0% {
-    box-shadow: 0 0 0 0 rgba(245, 196, 81, 0.7);
+    box-shadow: 0 0 0 0 rgba(224, 184, 97, 0.75);
   }
   70% {
-    box-shadow: 0 0 0 12px rgba(245, 196, 81, 0);
+    box-shadow: 0 0 0 12px rgba(224, 184, 97, 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(245, 196, 81, 0);
+    box-shadow: 0 0 0 0 rgba(224, 184, 97, 0);
   }
 }
 

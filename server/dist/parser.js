@@ -1582,6 +1582,35 @@ function parseWorldMap(campaignRoot) {
     };
 }
 /**
+ * Resuelve la ruta relativa (dentro de `Personajes/`) del retrato de un personaje si existe.
+ */
+function resolveCharacterPortraitRel(charactersDir, char) {
+    if (!fs_1.default.existsSync(charactersDir))
+        return undefined;
+    const customField = (typeof char.frontmatter.retrato === 'string' && char.frontmatter.retrato.trim()) ||
+        (typeof char.frontmatter.portrait === 'string' && char.frontmatter.portrait.trim()) ||
+        '';
+    const candidates = [];
+    if (customField) {
+        const clean = customField.replace(/^\[\[|\]\]$/g, '').replace(/\\/g, '/').trim();
+        candidates.push(clean, `retratos/${clean}`);
+    }
+    const exts = ['.png', '.jpg', '.jpeg', '.webp'];
+    for (const ext of exts) {
+        candidates.push(`retratos/${char.fileName}${ext}`);
+        candidates.push(`${char.fileName}${ext}`);
+    }
+    for (const rel of candidates) {
+        const full = path_1.default.resolve(charactersDir, rel);
+        if (!full.startsWith(path_1.default.resolve(charactersDir)))
+            continue;
+        if (fs_1.default.existsSync(full) && fs_1.default.statSync(full).isFile()) {
+            return path_1.default.relative(charactersDir, full).replace(/\\/g, '/');
+        }
+    }
+    return undefined;
+}
+/**
  * Parsea toda la bóveda en `vaultPath` para la campaña activa y devuelve un `VaultState` completo y tipado
  */
 function parseVault(vaultPath, requestedCampaign, lastChangedFile) {
@@ -1608,7 +1637,14 @@ function parseVault(vaultPath, requestedCampaign, lastChangedFile) {
     // 2. Parsear Personajes (`Campañas/${activeCampaign}/Personajes/*.md`, ignorando plantillas y archivos con `_`)
     const charactersDir = path_1.default.join(campaignRoot, 'Personajes');
     const characterFiles = walkMarkdownFiles(charactersDir, ['_', 'Plantilla']);
-    const characters = characterFiles.map((fp) => parseCharacterFile(fp));
+    const characters = characterFiles.map((fp) => {
+        const char = parseCharacterFile(fp);
+        const portraitRel = resolveCharacterPortraitRel(charactersDir, char);
+        if (portraitRel) {
+            char.portraitUrl = `/api/portraits?campaign=${encodeURIComponent(activeCampaign)}&file=${encodeURIComponent(portraitRel)}`;
+        }
+        return char;
+    });
     // Sincronización bidireccional (el archivo modificado más recientemente manda) entre Personajes/*.md,
     // `## 🛡️ Estado del Grupo y Recursos` y `## ⚔️ Rastreador de Combate e Iniciativa`
     if (activeSession) {

@@ -160,57 +160,57 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
     switch (category) {
       case 'Combate':
         return {
-          badge: 'bg-rose-500/25 text-rose-200 border-rose-500/50',
+          badge: 'bg-[#8b1e1e]/15 text-[#6b1414] border-[#8b1e1e]/40',
           border: isLatest
-            ? 'border-l-[6px] border-l-rose-400 bg-rose-950/35 ring-1 ring-rose-500/40 shadow-lg shadow-rose-950/30'
-            : 'border-l-4 border-l-rose-500/80 bg-rose-950/15',
-          filterActive: 'bg-rose-500/25 text-rose-200 border-rose-400 shadow-sm',
+            ? 'border-l-[6px] border-l-[#8b1e1e] parchment-card ring-2 ring-[#b37422]/60 shadow-lg'
+            : 'border-l-4 border-l-[#8b1e1e]/80 parchment-card',
+          filterActive: 'bg-[#8b1e1e] text-[#fff1cf] border-[#c89b3c] shadow-sm',
           filterIdle:
-            'bg-slate-900/90 text-rose-300/80 border-rose-500/30 hover:bg-rose-500/15 hover:text-rose-200 hover:border-rose-400/50',
-          icon: <Swords className="w-3.5 h-3.5 text-rose-400 shrink-0" />,
+            'brass-btn-dark text-[#e5c99b] hover:text-[#fff1cf]',
+          icon: <Swords className="w-3.5 h-3.5 text-[#8b1e1e] shrink-0" />,
         };
       case 'PNJ':
         return {
-          badge: 'bg-amber-500/25 text-amber-200 border-amber-500/50',
+          badge: 'bg-[#9b441b]/15 text-[#68290b] border-[#9b441b]/40',
           border: isLatest
-            ? 'border-l-[6px] border-l-amber-400 bg-amber-950/35 ring-1 ring-amber-500/40 shadow-lg shadow-amber-950/30'
-            : 'border-l-4 border-l-amber-500/80 bg-amber-950/15',
-          filterActive: 'bg-amber-500/25 text-amber-200 border-amber-400 shadow-sm',
+            ? 'border-l-[6px] border-l-[#9b441b] parchment-card ring-2 ring-[#b37422]/60 shadow-lg'
+            : 'border-l-4 border-l-[#9b441b]/80 parchment-card',
+          filterActive: 'bg-[#9b441b] text-[#fff1cf] border-[#c89b3c] shadow-sm',
           filterIdle:
-            'bg-slate-900/90 text-amber-300/80 border-amber-500/30 hover:bg-amber-500/15 hover:text-amber-200 hover:border-amber-400/50',
-          icon: <Users className="w-3.5 h-3.5 text-amber-400 shrink-0" />,
+            'brass-btn-dark text-[#e5c99b] hover:text-[#fff1cf]',
+          icon: <Users className="w-3.5 h-3.5 text-[#9b441b] shrink-0" />,
         };
       case 'Descubrimiento':
         return {
-          badge: 'bg-emerald-500/25 text-emerald-200 border-emerald-500/50',
+          badge: 'bg-[#1d6b45]/15 text-[#114a2e] border-[#1d6b45]/40',
           border: isLatest
-            ? 'border-l-[6px] border-l-emerald-400 bg-emerald-950/35 ring-1 ring-emerald-500/40 shadow-lg shadow-emerald-950/30'
-            : 'border-l-4 border-l-emerald-500/80 bg-emerald-950/15',
-          filterActive: 'bg-emerald-500/25 text-emerald-200 border-emerald-400 shadow-sm',
+            ? 'border-l-[6px] border-l-[#1d6b45] parchment-card ring-2 ring-[#b37422]/60 shadow-lg'
+            : 'border-l-4 border-l-[#1d6b45]/80 parchment-card',
+          filterActive: 'bg-[#1d6b45] text-[#f4f0e4] border-[#c89b3c] shadow-sm',
           filterIdle:
-            'bg-slate-900/90 text-emerald-300/80 border-emerald-500/30 hover:bg-emerald-500/15 hover:text-emerald-200 hover:border-emerald-400/50',
-          icon: <Compass className="w-3.5 h-3.5 text-emerald-400 shrink-0" />,
+            'brass-btn-dark text-[#e5c99b] hover:text-[#fff1cf]',
+          icon: <Compass className="w-3.5 h-3.5 text-[#1d6b45] shrink-0" />,
         };
       default:
         return {
-          badge: 'bg-sky-500/25 text-sky-200 border-sky-500/50',
+          badge: 'bg-[#1e4e79]/15 text-[#133554] border-[#1e4e79]/40',
           border: isLatest
-            ? 'border-l-[6px] border-l-sky-400 bg-slate-800/90 ring-1 ring-sky-500/40 shadow-lg shadow-sky-950/30'
-            : 'border-l-4 border-l-sky-500/80 bg-slate-900/60',
-          filterActive: 'bg-sky-500/25 text-sky-200 border-sky-400 shadow-sm',
+            ? 'border-l-[6px] border-l-[#1e4e79] parchment-card ring-2 ring-[#b37422]/60 shadow-lg'
+            : 'border-l-4 border-l-[#1e4e79]/80 parchment-card',
+          filterActive: 'bg-[#1e4e79] text-[#f0f7ff] border-[#c89b3c] shadow-sm',
           filterIdle:
-            'bg-slate-900/90 text-sky-300/80 border-sky-500/30 hover:bg-sky-500/15 hover:text-sky-200 hover:border-sky-400/50',
-          icon: <BookOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
+            'brass-btn-dark text-[#e5c99b] hover:text-[#fff1cf]',
+          icon: <BookOpen className="w-3.5 h-3.5 text-[#1e4e79] shrink-0" />,
         };
     }
   };
 
   if (!displayedSession) {
     return (
-      <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-8 text-center">
-        <p className="text-slate-300 text-sm">
+      <section className="rounded-xl parchment-panel p-8 text-center">
+        <p className="text-[#3a2617] text-sm font-medium">
           No hay ninguna sesión registrada en{' '}
-          <code className="text-amber-300">Sesiones/</code> de la campaña activa.
+          <code className="text-[#7a1e1e] font-bold">Sesiones/</code> de la campaña activa.
         </p>
       </section>
     );
@@ -246,16 +246,16 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
     );
 
   return (
-    <section className="flex flex-col rounded-xl border border-slate-800/90 bg-slate-900/75 backdrop-blur-md shadow-xl overflow-hidden">
-      {/* Cabecera de la Sesión Activa */}
-      <div className="p-4 border-b border-slate-800 bg-slate-950/60 space-y-3">
+    <section className="flex flex-col rounded-xl parchment-panel overflow-hidden">
+      {/* Cabecera de la Sesión Activa estilo Estandarte Carmesí */}
+      <div className="p-4 crimson-banner border-x-0 border-t-0 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40">
-              <Flame className="w-3.5 h-3.5 text-amber-400" />
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-black/40 text-[#f5d580] border border-[#c89b3c]">
+              <Flame className="w-3.5 h-3.5 text-[#f0cb75]" />
               Sesión #{String(displayedSession.number).padStart(2, '0')}
             </span>
-            <h2 className="font-display text-lg font-bold text-slate-100">
+            <h2 className="font-display text-lg font-extrabold text-[#fff1cf] drop-shadow">
               {displayedSession.title}
             </h2>
           </div>
@@ -264,7 +264,7 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
             <select
               value={displayedSession.id}
               onChange={(e) => setSelectedSessionId(e.target.value)}
-              className="bg-slate-900 border border-slate-700 text-xs text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-amber-500"
+              className="bg-[#1b120d] border border-[#c89b3c]/70 text-xs text-[#f3dcab] rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-[#f0cb75]"
             >
               {sessions.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -275,12 +275,12 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
           )}
         </div>
 
-        {/* Bloque Ambiental de Escena / Ubicación Actual */}
-        <div className="rounded-xl bg-gradient-to-r from-emerald-950/35 via-slate-900/90 to-slate-900/90 border border-emerald-500/30 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        {/* Bloque Ambiental de Escena / Ubicación Actual en Pergamino */}
+        <div className="rounded-xl parchment-card p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
-                <MapPin className="w-4 h-4 text-emerald-400" />
+              <span className="inline-flex items-center gap-1.5 font-bold text-[#1d6b45]">
+                <MapPin className="w-4 h-4 text-[#1d6b45]" />
                 <span>Escena Actual:</span>
               </span>
               <WikiText
@@ -289,15 +289,15 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
                 onSelectEntity={onSelectEntity}
               />
               {displayedSession.date && (
-                <span className="inline-flex items-center gap-1.5 text-slate-300 font-mono pl-2 border-l border-slate-700">
-                  <Calendar className="w-3.5 h-3.5 text-sky-400" />
+                <span className="inline-flex items-center gap-1.5 text-[#4a3525] font-mono pl-2 border-l border-[#b89154]">
+                  <Calendar className="w-3.5 h-3.5 text-[#8c6223]" />
                   <span>{displayedSession.date}</span>
                 </span>
               )}
             </div>
 
             {locationEntity?.excerpt && (
-              <p className="text-xs text-slate-300/90 line-clamp-2 leading-relaxed pl-5">
+              <p className="text-xs text-[#4a3525] line-clamp-2 leading-relaxed pl-5">
                 {locationEntity.excerpt.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, '$2$1')}
               </p>
             )}
@@ -307,9 +307,9 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
             <button
               type="button"
               onClick={() => onSelectEntity(locationEntity.name)}
-              className="self-start sm:self-center shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-500/35 text-xs font-semibold transition-colors"
+              className="self-start sm:self-center shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1d6b45] hover:bg-[#175738] text-[#f4f0e4] border border-[#134c30] text-xs font-semibold transition-colors shadow-sm"
             >
-              <Eye className="w-3.5 h-3.5 text-emerald-400" />
+              <Eye className="w-3.5 h-3.5" />
               <span>Ver Locación</span>
             </button>
           )}
@@ -317,20 +317,18 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
       </div>
 
       {/* Pestañas: Registro en Vivo vs Pistas y Botín */}
-      <div className="px-4 py-2.5 bg-slate-900/95 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2">
+      <div className="px-4 py-2.5 bg-[#231710] border-b border-[#8c6223]/60 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setActiveTab('feed')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-              activeTab === 'feed'
-                ? 'bg-amber-500/20 text-amber-200 border-amber-500/50 shadow-sm'
-                : 'bg-slate-950/60 text-slate-300 border-slate-800 hover:bg-slate-800 hover:text-slate-100'
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              activeTab === 'feed' ? 'brass-btn font-bold' : 'brass-btn-dark'
             }`}
           >
-            <ScrollText className="w-3.5 h-3.5 text-amber-400" />
+            <ScrollText className="w-3.5 h-3.5" />
             <span>Registro en Vivo</span>
-            <span className="font-mono text-xs px-1.5 py-0.2 rounded bg-slate-950/80 text-amber-300">
+            <span className="font-mono text-xs px-1.5 py-0.2 rounded bg-black/25">
               {displayedSession.liveFeed.length}
             </span>
           </button>
@@ -338,19 +336,17 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('discoveries')}
-            className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-              activeTab === 'discoveries'
-                ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500/50 shadow-sm'
-                : 'bg-slate-950/60 text-slate-300 border-slate-800 hover:bg-slate-800 hover:text-slate-100'
+            className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              activeTab === 'discoveries' ? 'brass-btn font-bold' : 'brass-btn-dark'
             }`}
           >
-            <SearchCheck className="w-3.5 h-3.5 text-emerald-400" />
+            <SearchCheck className="w-3.5 h-3.5" />
             <span>Pistas y Botín</span>
-            <span className="font-mono text-xs px-1.5 py-0.2 rounded-full bg-slate-950 text-emerald-300 border border-emerald-500/30">
+            <span className="font-mono text-xs px-1.5 py-0.2 rounded-full bg-black/25">
               {pendingCluesCount + lootCount}
             </span>
             {newDiscoveriesBadge > 0 && (
-              <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950 animate-bounce shadow">
+              <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#8b1e1e] text-[#fff1cf] animate-bounce shadow">
                 +{newDiscoveriesBadge} nuevo{newDiscoveriesBadge > 1 ? 's' : ''}
               </span>
             )}
@@ -359,15 +355,13 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('map')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-              activeTab === 'map'
-                ? 'bg-sky-500/20 text-sky-200 border-sky-500/50 shadow-sm'
-                : 'bg-slate-950/60 text-slate-300 border-slate-800 hover:bg-slate-800 hover:text-slate-100'
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              activeTab === 'map' ? 'brass-btn font-bold' : 'brass-btn-dark'
             }`}
           >
-            <Map className="w-3.5 h-3.5 text-sky-400" />
+            <Map className="w-3.5 h-3.5" />
             <span>Mapa del Mundo</span>
-            <span className="font-mono text-xs px-1.5 py-0.2 rounded-full bg-slate-950 text-sky-300 border border-sky-500/30">
+            <span className="font-mono text-xs px-1.5 py-0.2 rounded-full bg-black/25">
               {mapa?.nodos?.length ?? 0}
             </span>
           </button>
@@ -375,19 +369,17 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('dm-chat')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-              activeTab === 'dm-chat'
-                ? 'bg-amber-500/20 text-amber-200 border-amber-500/50 shadow-sm'
-                : 'bg-slate-950/60 text-slate-300 border-slate-800 hover:bg-slate-800 hover:text-slate-100'
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              activeTab === 'dm-chat' ? 'brass-btn font-bold' : 'brass-btn-dark'
             }`}
           >
             <MessageSquare
               className={`w-3.5 h-3.5 ${
-                dmChat.isProcessing ? 'text-amber-300 animate-pulse' : 'text-amber-400'
+                dmChat.isProcessing ? 'animate-pulse' : ''
               }`}
             />
             <span>Chat DM</span>
-            <span className="font-mono text-xs px-1.5 py-0.2 rounded-full bg-slate-950 text-amber-300 border border-amber-500/30">
+            <span className="font-mono text-xs px-1.5 py-0.2 rounded-full bg-black/25">
               {dmChat.messages.length}
             </span>
           </button>
@@ -401,8 +393,8 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
               onClick={() => setFilterCategory('ALL')}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all ${
                 filterCategory === 'ALL'
-                  ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm font-bold'
-                  : 'bg-slate-950/80 text-slate-300 border-slate-700/80 hover:bg-slate-800 hover:text-slate-100'
+                  ? 'brass-btn font-bold'
+                  : 'brass-btn-dark'
               }`}
             >
               Todos
@@ -479,12 +471,12 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
                 return (
                   <div
                     key={entry.id}
-                    className={`relative rounded-r-xl rounded-l-sm border border-slate-800/90 ${
+                    className={`relative rounded-r-xl rounded-l-sm ${
                       style.border
                     } p-4 transition-all ${
                       isLatest
                         ? 'opacity-100'
-                        : 'opacity-85 hover:opacity-100 hover:border-slate-700'
+                        : 'opacity-90 hover:opacity-100'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
@@ -497,29 +489,29 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
                         </span>
 
                         {isLatest && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/50">
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#8b1e1e] text-[#fff1cf] border border-[#c89b3c] shadow-sm">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#f0cb75] animate-pulse" />
                             <span>MÁS RECIENTE</span>
                           </span>
                         )}
 
                         {entry.title && (
-                          <span className="text-sm font-bold text-slate-100">
+                          <span className="text-sm font-bold text-[#2b1e14]">
                             {entry.title}
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2.5 text-xs font-mono text-slate-300">
-                        <span className="inline-flex items-center gap-1 text-slate-300/90">
-                          <Clock className="w-3 h-3 text-slate-400" />
+                      <div className="flex items-center gap-2.5 text-xs font-mono text-[#5c412b]">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-[#8c6223]" />
                           <span>{entryTime}</span>
                         </span>
                         <span
-                          className={`px-1.5 py-0.5 rounded font-bold ${
+                          className={`px-1.5 py-0.5 rounded font-bold border ${
                             isLatest
-                              ? 'bg-amber-500/20 text-amber-200 border border-amber-500/40'
-                              : 'bg-slate-950/80 text-slate-300 border border-slate-800'
+                              ? 'bg-[#b37422] text-[#fff6dc] border-[#7a4b10]'
+                              : 'bg-[#e2cca0] text-[#4a3525] border-[#b89154]'
                           }`}
                         >
                           #{eventNumber}
@@ -529,7 +521,7 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
 
                     <p
                       className={`${
-                        isLatest ? 'text-[15px] font-medium text-white' : 'text-sm text-slate-200'
+                        isLatest ? 'text-[15px] font-semibold text-[#1f140c]' : 'text-sm text-[#352417]'
                       } leading-relaxed`}
                     >
                       <WikiText
@@ -547,22 +539,22 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
       ) : activeTab === 'discoveries' ? (
         <div className="overflow-y-auto p-4 space-y-5 max-h-[calc(100vh-290px)]">
           {/* Botín y Recompensas */}
-          <div className="rounded-xl border border-amber-500/25 bg-slate-950/60 p-4 space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-              <Package className="w-4 h-4 text-amber-400" />
+          <div className="rounded-xl parchment-card p-4 space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#6b3b09] flex items-center gap-1.5">
+              <Package className="w-4 h-4 text-[#9c6318]" />
               <span>Botín y Recompensas sin Repartir</span>
             </h3>
 
-            <div className="flex items-center gap-2 text-xs bg-slate-900/90 px-3 py-2 rounded-lg border border-slate-800">
-              <Coins className="w-4 h-4 text-amber-400 shrink-0" />
-              <span className="text-slate-300 font-medium">Monedas:</span>
-              <span className="font-mono text-amber-200">
+            <div className="flex items-center gap-2 text-xs bg-[#e2cca0]/80 px-3 py-2 rounded-lg border border-[#b89154]">
+              <Coins className="w-4 h-4 text-[#8c5a14] shrink-0" />
+              <span className="text-[#4a3525] font-semibold">Monedas:</span>
+              <span className="font-mono font-bold text-[#2b1e14]">
                 {displayedSession.discoveries.coins || '0 PO, 0 PP, 0 PC'}
               </span>
             </div>
 
             {displayedSession.discoveries.items.length === 0 ? (
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-[#5c412b]">
                 No hay objetos o botín pendiente en esta sesión.
               </p>
             ) : (
@@ -570,7 +562,7 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
                 {displayedSession.discoveries.items.map((item, idx) => (
                   <li
                     key={idx}
-                    className="text-xs text-slate-200 bg-slate-900/70 px-3 py-2 rounded-lg border border-slate-800/80"
+                    className="text-xs text-[#2b1e14] bg-[#f7ecd2] px-3 py-2 rounded-lg border border-[#c8a66a]"
                   >
                     <WikiText
                       text={item}
@@ -584,13 +576,13 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
           </div>
 
           {/* Pistas y Rumores */}
-          <div className="rounded-xl border border-emerald-500/25 bg-slate-950/60 p-4 space-y-2.5">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
-              <Compass className="w-4 h-4 text-emerald-400" />
+          <div className="rounded-xl parchment-card p-4 space-y-2.5">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#114a2e] flex items-center gap-1.5">
+              <Compass className="w-4 h-4 text-[#1d6b45]" />
               <span>Pistas y Rumores Obtenidos</span>
             </h3>
             {displayedSession.discoveries.clues.length === 0 ? (
-              <p className="text-xs text-slate-400">Sin pistas registradas todavía.</p>
+              <p className="text-xs text-[#5c412b]">Sin pistas registradas todavía.</p>
             ) : (
               <div className="space-y-2">
                 {displayedSession.discoveries.clues.map((clue, idx) => (
@@ -598,8 +590,8 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
                     key={idx}
                     className={`flex items-start gap-2.5 p-2.5 rounded-lg border text-xs ${
                       clue.resolved
-                        ? 'bg-slate-900/40 border-slate-800/60 text-slate-400 line-through'
-                        : 'bg-slate-900/80 border-slate-800 text-slate-200'
+                        ? 'bg-[#e2cca0]/60 border-[#b89154]/60 text-[#6d4f33] line-through'
+                        : 'bg-[#f7ecd2] border-[#c8a66a] text-[#2b1e14]'
                     }`}
                   >
                     {clue.resolved ? (

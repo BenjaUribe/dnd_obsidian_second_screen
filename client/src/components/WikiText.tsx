@@ -22,63 +22,63 @@ interface WikiTextProps {
 function getEntityChipTheme(entity?: VaultEntity) {
   if (!entity) {
     return {
-      chip: 'bg-slate-800/90 text-slate-200 border-slate-600/80 hover:bg-slate-700 hover:border-amber-400/50 border-dashed',
+      chip: 'bg-[#d8c194]/60 text-[#4a3525] border-[#8c6223]/45 hover:bg-[#cbb07b] border-dashed',
       badge: 'bg-slate-800 text-slate-300 border-slate-700',
       label: 'Sin nota aún',
-      icon: <HelpCircle className="w-3 h-3 text-slate-400 shrink-0" />,
+      icon: <HelpCircle className="w-3 h-3 text-[#6d4f33] shrink-0" />,
     };
   }
 
   switch (entity.category) {
     case 'Personaje':
       return {
-        chip: 'bg-amber-500/15 text-amber-200 border-amber-500/40 hover:bg-amber-500/30 hover:border-amber-400',
+        chip: 'bg-[#b37422]/15 text-[#4f2f08] border-[#9c6318]/45 hover:bg-[#b37422]/25',
         badge: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
         label: 'Personaje (PJ)',
-        icon: <User className="w-3 h-3 text-amber-400 shrink-0" />,
+        icon: <User className="w-3 h-3 text-[#7a4b10] shrink-0" />,
       };
     case 'PNJ':
       return {
-        chip: 'bg-orange-500/15 text-orange-200 border-orange-500/40 hover:bg-orange-500/30 hover:border-orange-400',
+        chip: 'bg-[#9b441b]/15 text-[#5a2209] border-[#9b441b]/45 hover:bg-[#9b441b]/25',
         badge: 'bg-orange-500/20 text-orange-300 border-orange-500/40',
         label: 'PNJ',
-        icon: <Users className="w-3 h-3 text-orange-400 shrink-0" />,
+        icon: <Users className="w-3 h-3 text-[#823612] shrink-0" />,
       };
     case 'Lugar':
       return {
-        chip: 'bg-emerald-500/15 text-emerald-200 border-emerald-500/40 hover:bg-emerald-500/30 hover:border-emerald-400',
+        chip: 'bg-[#1d6b45]/15 text-[#114a2e] border-[#1d6b45]/45 hover:bg-[#1d6b45]/25',
         badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
         label: 'Lugar / Locación',
-        icon: <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />,
+        icon: <MapPin className="w-3 h-3 text-[#185c3b] shrink-0" />,
       };
     case 'Bestiario_Botin':
       if (entity.subType === 'loot' || entity.lootData) {
         return {
-          chip: 'bg-purple-500/15 text-purple-200 border-purple-500/40 hover:bg-purple-500/30 hover:border-purple-400',
+          chip: 'bg-[#6b2d7a]/15 text-[#481754] border-[#6b2d7a]/45 hover:bg-[#6b2d7a]/25',
           badge: 'bg-purple-500/20 text-purple-300 border-purple-500/40',
           label: 'Objeto / Botín',
-          icon: <Sparkles className="w-3 h-3 text-purple-400 shrink-0" />,
+          icon: <Sparkles className="w-3 h-3 text-[#5b2169] shrink-0" />,
         };
       }
       return {
-        chip: 'bg-rose-500/15 text-rose-200 border-rose-500/40 hover:bg-rose-500/30 hover:border-rose-400',
+        chip: 'bg-[#8b1e1e]/15 text-[#5c1111] border-[#8b1e1e]/45 hover:bg-[#8b1e1e]/25',
         badge: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
         label: 'Criatura / Hostil',
-        icon: <Swords className="w-3 h-3 text-rose-400 shrink-0" />,
+        icon: <Swords className="w-3 h-3 text-[#751616] shrink-0" />,
       };
     case 'Faccion':
       return {
-        chip: 'bg-violet-500/15 text-violet-200 border-violet-500/40 hover:bg-violet-500/30 hover:border-violet-400',
+        chip: 'bg-[#4b3b8f]/15 text-[#2d2163] border-[#4b3b8f]/45 hover:bg-[#4b3b8f]/25',
         badge: 'bg-violet-500/20 text-violet-300 border-violet-500/40',
         label: 'Facción',
-        icon: <Flag className="w-3 h-3 text-violet-400 shrink-0" />,
+        icon: <Flag className="w-3 h-3 text-[#3c2d7a] shrink-0" />,
       };
     default:
       return {
-        chip: 'bg-sky-500/15 text-sky-200 border-sky-500/40 hover:bg-sky-500/30 hover:border-sky-400',
+        chip: 'bg-[#1e4e79]/15 text-[#133554] border-[#1e4e79]/45 hover:bg-[#1e4e79]/25',
         badge: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
         label: entity.category,
-        icon: <BookOpen className="w-3 h-3 text-sky-400 shrink-0" />,
+        icon: <BookOpen className="w-3 h-3 text-[#194266] shrink-0" />,
       };
   }
 }

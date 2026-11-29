@@ -35,6 +35,10 @@ interface PartyPanelProps {
   conditionsMap: Record<string, string>;
   onSelectEntity: (entityName: string) => void;
   onSendPrompt?: (prompt: string, newSession?: boolean) => Promise<void> | void;
+  isDmUnlocked?: boolean;
+  allowPlayerLevelUp?: boolean;
+  onToggleAllowLevelUp?: () => void;
+  onSubmitLevelUp?: (character: CharacterSheet, prompt: string) => Promise<void> | void;
 }
 
 type DetailTab = 'inventory' | 'spells' | 'roadmap';
@@ -60,13 +64,50 @@ function rollCryptoD20(): number {
   return (val % sides) + 1;
 }
 
+const CharacterPortrait: React.FC<{
+  char: CharacterSheet;
+  sizeClass?: string;
+}> = ({ char, sizeClass = 'w-12 h-12' }) => {
+  const [failed, setFailed] = useState(false);
+
+  if (char.portraitUrl && !failed) {
+    return (
+      <div
+        className={`${sizeClass} rounded-full overflow-hidden border-2 border-[#c89b3c] shadow-[0_3px_10px_rgba(0,0,0,0.45)] bg-[#281b12] shrink-0`}
+      >
+        <img
+          src={char.portraitUrl}
+          alt={char.name.replace(/_/g, ' ')}
+          onError={() => setFailed(true)}
+          className="w-full h-full object-cover"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`${sizeClass} rounded-full border-2 border-[#c89b3c] shadow-[0_3px_10px_rgba(0,0,0,0.45)] bg-gradient-to-b from-[#3d281a] to-[#1f130c] flex items-center justify-center shrink-0`}
+    >
+      <UserCheck className="w-5 h-5 text-[#e0b861]" />
+    </div>
+  );
+};
+
 export const PartyPanel: React.FC<PartyPanelProps> = ({
   characters,
   entities,
   conditionsMap,
   onSelectEntity,
   onSendPrompt,
+  isDmUnlocked = false,
+  allowPlayerLevelUp = false,
+  onToggleAllowLevelUp,
+  onSubmitLevelUp,
 }) => {
+  const canTriggerLevelUp = Boolean(
+    isDmUnlocked ? onSendPrompt || onSubmitLevelUp : allowPlayerLevelUp && onSubmitLevelUp
+  );
   const [detailCharId, setDetailCharId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DetailTab>('inventory');
   const [levelUpCharId, setLevelUpCharId] = useState<string | null>(null);
@@ -171,41 +212,60 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between px-1 gap-2">
           <div className="flex items-center gap-2">
-            <UserCheck className="w-4 h-4 text-amber-400" />
-            <h2 className="font-display text-sm uppercase tracking-wider text-amber-300 font-bold">
+            <UserCheck className="w-4 h-4 text-[#e0b861]" />
+            <h2 className="font-display text-sm uppercase tracking-wider text-[#f3d99d] font-bold">
               Grupo de Aventureros ({characters.length})
             </h2>
           </div>
-          {characters.length > 0 && (
-            <button
-              type="button"
-              onClick={toggleAllCards}
-              title={
-                allCardsExpanded
-                  ? 'Compactar todas las tarjetas para ver más personajes sin hacer scroll'
-                  : 'Expandir atributos y rasgos de todos los personajes'
-              }
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/90 hover:border-amber-500/40 text-xs font-semibold text-slate-200 transition-colors"
-            >
-              {allCardsExpanded ? (
-                <>
-                  <ChevronsUp className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Vista Compacta</span>
-                </>
-              ) : (
-                <>
-                  <ChevronsDown className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Expandir Todo</span>
-                </>
-              )}
-            </button>
-          )}
+          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+            {isDmUnlocked && onToggleAllowLevelUp && (
+              <button
+                type="button"
+                onClick={onToggleAllowLevelUp}
+                title={
+                  allowPlayerLevelUp
+                    ? 'Subida de nivel habilitada para jugadores (clic para bloquear)'
+                    : 'Permitir que los jugadores suban de nivel desde sus fichas'
+                }
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
+                  allowPlayerLevelUp ? 'brass-btn' : 'brass-btn-dark'
+                }`}
+              >
+                <ArrowUpCircle className="w-3.5 h-3.5" />
+                <span>{allowPlayerLevelUp ? 'Subida PJ: ON' : 'Subida PJ: OFF'}</span>
+              </button>
+            )}
+            {characters.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleAllCards}
+                title={
+                  allCardsExpanded
+                    ? 'Compactar todas las tarjetas para ver más personajes sin hacer scroll'
+                    : 'Expandir atributos y rasgos de todos los personajes'
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg brass-btn-dark text-xs font-semibold transition-colors"
+              >
+                {allCardsExpanded ? (
+                  <>
+                    <ChevronsUp className="w-3.5 h-3.5 text-[#e0b861]" />
+                    <span>Vista Compacta</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronsDown className="w-3.5 h-3.5 text-[#e0b861]" />
+                    <span>Expandir Todo</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
         </div>
 
         {characters.length === 0 ? (
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 text-center text-sm text-slate-300">
+          <div className="rounded-xl parchment-panel p-6 text-center text-sm text-[#3a2617]">
             No se encontraron fichas de personajes en{' '}
-            <code className="text-amber-300">Personajes/</code>.
+            <code className="text-[#7a1e1e] font-bold">Personajes/</code>.
           </div>
         ) : (
           <div className="flex flex-col gap-3">
@@ -237,53 +297,56 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                 <article
                   key={char.id}
                   onClick={() => openDetailModal(char.id, 'inventory')}
-                  className="cursor-pointer rounded-xl border border-slate-800/90 bg-slate-900/80 backdrop-blur-md p-3.5 shadow-lg hover:border-amber-500/40 transition-all group"
+                  className="cursor-pointer rounded-xl parchment-panel p-3.5 hover:ring-2 hover:ring-[#e0b861]/70 transition-all group"
                 >
-                  {/* Cabecera del PJ */}
+                  {/* Cabecera del PJ con Retrato */}
                   <div className="flex items-start justify-between gap-2 mb-2.5">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-display text-base sm:text-lg font-bold text-slate-100 group-hover:text-amber-300 transition-colors truncate">
-                          {char.name.replace(/_/g, ' ')}
-                        </h3>
-                        {/* Indicador de Inspiración Heroica */}
-                        <span
-                          title={
-                            char.heroicInspiration
-                              ? 'Inspiración Heroica disponible'
-                              : 'Sin Inspiración Heroica'
-                          }
-                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-xs font-bold border shrink-0 ${
-                            char.heroicInspiration
-                              ? 'bg-amber-500/25 text-amber-300 border-amber-400/70 shadow-[0_0_8px_rgba(245,196,81,0.4)]'
-                              : 'bg-slate-950/70 text-slate-400 border-slate-700'
-                          }`}
-                        >
-                          <Star
-                            className={`w-3 h-3 ${
-                              char.heroicInspiration ? 'fill-amber-300 text-amber-300' : ''
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <CharacterPortrait char={char} sizeClass="w-12 h-12" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <h3 className="font-display text-base font-extrabold text-[#3d1611] group-hover:text-[#7a1e1e] transition-colors truncate">
+                            {char.name.replace(/_/g, ' ')}
+                          </h3>
+                          {/* Indicador de Inspiración Heroica */}
+                          <span
+                            title={
+                              char.heroicInspiration
+                                ? 'Inspiración Heroica disponible'
+                                : 'Sin Inspiración Heroica'
+                            }
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-xs font-bold border shrink-0 ${
+                              char.heroicInspiration
+                                ? 'bg-[#e0b861] text-[#2b1e14] border-[#7a4b10] shadow-sm'
+                                : 'bg-[#d8c194]/60 text-[#6d4f33] border-[#a88248]'
                             }`}
-                          />
-                        </span>
+                          >
+                            <Star
+                              className={`w-3 h-3 ${
+                                char.heroicInspiration ? 'fill-[#7a1e1e] text-[#7a1e1e]' : ''
+                              }`}
+                            />
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#4a3525] font-semibold mt-0.5 truncate">
+                          {char.race} •{' '}
+                          <span className="text-[#7a1e1e] font-bold">{char.classAndLevel}</span>
+                        </p>
                       </div>
-                      <p className="text-xs text-slate-300 font-medium mt-0.5 truncate">
-                        {char.race} •{' '}
-                        <span className="text-amber-300 font-semibold">{char.classAndLevel}</span>
-                      </p>
                     </div>
 
                     {/* Escudo de CA + Botón Acordeón Individual */}
                     <div className="flex items-center gap-1.5 shrink-0">
                       <div
-                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/90 border border-amber-500/40 shadow-inner"
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#241811] border border-[#c89b3c] shadow-inner"
                         title="Clase de Armadura (CA)"
                       >
-                        <Shield className="w-4 h-4 text-amber-400" />
+                        <Shield className="w-4 h-4 text-[#e0b861]" />
                         <div className="text-right">
-                          <div className="text-[10px] uppercase tracking-wider text-slate-300 leading-none font-semibold">
+                          <div className="text-[9px] uppercase tracking-wider text-[#d4b886] leading-none font-semibold">
                             CA
                           </div>
-                          <div className="font-mono text-base font-extrabold text-slate-100 leading-tight">
+                          <div className="font-mono text-base font-extrabold text-[#fff1cf] leading-tight">
                             {char.ac}
                           </div>
                         </div>
@@ -297,11 +360,7 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                             ? 'Compactar tarjeta (ocultar atributos y rasgos)'
                             : 'Desplegar atributos, PX, monedas y rasgos'
                         }
-                        className={`p-2 rounded-lg border transition-colors ${
-                          cardExpanded
-                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
-                            : 'bg-slate-950/80 border-slate-800 text-slate-300 hover:bg-slate-800 hover:text-amber-300'
-                        }`}
+                        className="p-2 rounded-lg brass-btn-dark transition-colors"
                       >
                         {cardExpanded ? (
                           <ChevronUp className="w-4 h-4" />
@@ -312,14 +371,14 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                     </div>
                   </div>
 
-                  {/* Barra de HP protagonista (con semáforo y números grandes) */}
-                  <div className="mb-3 bg-slate-950/80 p-3 rounded-xl border border-slate-800">
+                  {/* Barra de HP protagonista en caja de cuero oscuro */}
+                  <div className="mb-3 bg-[#22160f] p-3 rounded-xl border border-[#8c6223]/65 shadow-inner">
                     <div className="flex items-center justify-between mb-2">
-                      <span className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
+                      <span className="flex items-center gap-1.5 text-xs font-bold text-[#f3e5c8]">
                         <Heart className={`w-4 h-4 ${hp.textColor} fill-current`} />
                         <span>HP</span>
                         <span
-                          className={`text-xs px-2 py-0.5 rounded-md bg-slate-900 border font-semibold ${hp.borderAccent} ${hp.textColor}`}
+                          className={`text-xs px-2 py-0.5 rounded-md bg-[#140d09] border font-semibold ${hp.borderAccent} ${hp.textColor}`}
                         >
                           {hp.label}
                         </span>
@@ -328,8 +387,8 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                         <span className={`text-lg font-extrabold ${hp.textColor}`}>
                           {char.hpCurrent}
                         </span>
-                        <span className="text-xs text-slate-400">/</span>
-                        <span className="text-base font-bold text-slate-100">{char.hpMax}</span>
+                        <span className="text-xs text-[#a98d62]">/</span>
+                        <span className="text-base font-bold text-[#f8e7c4]">{char.hpMax}</span>
                         {char.hpTemp > 0 && (
                           <span
                             className="ml-1 px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-200 border border-sky-500/40 text-xs font-bold"
@@ -340,7 +399,7 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                         )}
                       </span>
                     </div>
-                    <div className="w-full h-3 bg-slate-800 rounded-full overflow-hidden p-0.5">
+                    <div className="w-full h-3 bg-[#120c08] border border-[#6e4d20]/45 rounded-full overflow-hidden p-0.5">
                       <div
                         className={`h-full rounded-full transition-all duration-500 ${hp.barColor}`}
                         style={{ width: `${hp.pct}%` }}
@@ -385,8 +444,8 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                       </div>
                     )}
 
-                    {/* Botón de Subida de Nivel siempre visible si alcanzó los PX (solo DM) */}
-                    {canLevelUpByXp && onSendPrompt && (
+                    {/* Botón de Subida de Nivel siempre visible si alcanzó los PX y está permitido */}
+                    {canLevelUpByXp && canTriggerLevelUp && (
                       <button
                         type="button"
                         onClick={(e) => {
@@ -454,14 +513,14 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
 
                   {/* SECCIÓN PLEGABLE (ACORDEÓN): Atributos, Monedas, Ataques y Rasgos */}
                   {!cardExpanded ? (
-                    <div className="flex items-center justify-between gap-2 pt-1 text-xs text-slate-300">
-                      <div className="flex items-center gap-2 font-mono text-amber-300/90">
+                    <div className="flex items-center justify-between gap-2 pt-1 text-xs text-[#4a3525]">
+                      <div className="flex items-center gap-2 font-mono text-[#6b3b09] font-bold">
                         <span className="inline-flex items-center gap-1">
-                          <Coins className="w-3.5 h-3.5 text-amber-400" />
+                          <Coins className="w-3.5 h-3.5 text-[#9c6318]" />
                           <span>{char.currencies.po} PO</span>
                         </span>
-                        <span className="text-slate-600">•</span>
-                        <span className="text-slate-400">
+                        <span className="text-[#8c6223]">•</span>
+                        <span className="text-[#4a3525]">
                           {char.xp}/{nextXp ?? 'Máx'} PX
                         </span>
                       </div>
@@ -470,19 +529,19 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                         <button
                           type="button"
                           onClick={(e) => toggleSingleCard(e, char.id)}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-300 hover:text-amber-300"
+                          className="inline-flex items-center gap-1 text-xs font-bold text-[#4a3525] hover:text-[#7a1e1e]"
                         >
                           <span>Atributos y rasgos</span>
                           <ChevronDown className="w-3.5 h-3.5" />
                         </button>
-                        <span className="text-xs text-amber-300 font-semibold group-hover:underline">
+                        <span className="text-xs text-[#7a1e1e] font-bold group-hover:underline">
                           Ficha →
                         </span>
                       </div>
                     </div>
                   ) : (
                     <>
-                      {/* Grid de 6 Atributos Clickeables (Tiran 1d20 + mod) */}
+                      {/* Grid de 6 Atributos en Escudos Metálicos Clickeables (Tiran 1d20 + mod) */}
                       <div className="grid grid-cols-6 gap-1.5 mb-2.5">
                     {statKeys.map((stat) => {
                       const info = char.attributes[stat];
@@ -496,23 +555,23 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                           title={`Clic para tirar prueba de ${stat}: 1d20 ${formatMod(
                             info.modifier
                           )}`}
-                          className="flex flex-col items-center justify-center py-1.5 px-1 rounded-lg bg-slate-950/90 hover:bg-amber-500/15 border border-slate-800 hover:border-amber-400/50 transition-all group/stat"
+                          className="shield-stat flex flex-col items-center justify-center pt-1.5 pb-2.5 px-1 border border-[#c89b3c]/60 hover:brightness-125 transition-all group/stat"
                         >
-                          <span className="text-[11px] font-bold tracking-wider text-slate-300 group-hover/stat:text-amber-300">
+                          <span className="text-[10px] font-bold tracking-wider text-[#d4b886] group-hover/stat:text-[#fff1cf]">
                             {stat}
                           </span>
                           <span
                             className={`font-mono text-sm font-extrabold leading-tight ${
                               isPositive
-                                ? 'text-amber-300'
+                                ? 'text-[#f0cb75]'
                                 : isNegative
                                 ? 'text-rose-400'
-                                : 'text-slate-200'
+                                : 'text-[#f5e7ca]'
                             }`}
                           >
                             {formatMod(info.modifier)}
                           </span>
-                          <span className="font-mono text-[11px] text-slate-400">
+                          <span className="font-mono text-[10px] text-[#b79d77]">
                             {info.score}
                           </span>
                         </button>
@@ -581,35 +640,35 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                   )}
 
                   {/* Monedas y acceso rápido a Ficha */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 py-2 px-2.5 mb-2.5 rounded-lg bg-slate-950/70 border border-slate-800 text-xs">
-                    <div className="flex items-center gap-1.5 text-amber-300 font-mono font-semibold">
-                      <Coins className="w-3.5 h-3.5 text-amber-400" />
+                  <div className="flex flex-wrap items-center justify-between gap-2 py-2 px-2.5 mb-2.5 rounded-lg bg-[#e2cca0]/75 border border-[#b89154] text-xs">
+                    <div className="flex items-center gap-1.5 text-[#6b3b09] font-mono font-bold">
+                      <Coins className="w-3.5 h-3.5 text-[#9c6318]" />
                       <span>{char.currencies.po} PO</span>
                       {char.currencies.pp > 0 && (
-                        <span className="text-slate-200">• {char.currencies.pp} PP</span>
+                        <span className="text-[#4a3525]">• {char.currencies.pp} PP</span>
                       )}
                       {char.currencies.pe > 0 && (
-                        <span className="text-cyan-300">• {char.currencies.pe} PE</span>
+                        <span className="text-[#1e4e79]">• {char.currencies.pe} PE</span>
                       )}
                       {char.currencies.pc > 0 && (
-                        <span className="text-amber-500">• {char.currencies.pc} PC</span>
+                        <span className="text-[#7a4b10]">• {char.currencies.pc} PC</span>
                       )}
                       {char.currencies.ppt > 0 && (
-                        <span className="text-sky-300">• {char.currencies.ppt} PPT</span>
+                        <span className="text-[#2b4d6f]">• {char.currencies.ppt} PPT</span>
                       )}
                     </div>
-                    <span className="text-xs text-amber-300 font-semibold group-hover:underline">
+                    <span className="text-xs text-[#7a1e1e] font-bold group-hover:underline">
                       Abrir Ficha →
                     </span>
                   </div>
 
                   {/* Ataques y Rasgos sin `[x]` roto ni truncado frustrante */}
-                  <div className="space-y-2 text-xs text-slate-200 border-t border-slate-800/80 pt-2.5">
+                  <div className="space-y-2 text-xs text-[#2b1e14] border-t border-[#b89154]/60 pt-2.5">
                     {char.attacks.length > 0 && (
                       <div className="flex items-start gap-2">
-                        <Sword className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+                        <Sword className="w-3.5 h-3.5 text-[#8b1e1e] shrink-0 mt-0.5" />
                         <div className="leading-relaxed">
-                          <span className="text-slate-300 font-semibold">Ataques: </span>
+                          <span className="text-[#5c1916] font-bold">Ataques: </span>
                           <WikiText
                             text={char.attacks.slice(0, 2).join(' • ')}
                             entities={entities}
@@ -629,7 +688,7 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                           }));
                         }}
                         title="Haz clic para desplegar o contraer los rasgos completos"
-                        className="pt-2 mt-1.5 border-t border-slate-800/70 space-y-1.5 cursor-pointer"
+                        className="pt-2 mt-1.5 border-t border-[#b89154]/50 space-y-1.5 cursor-pointer"
                       >
                         {visibleTraits.map(([rawKey, fieldVal]) => {
                           const cleanKey = rawKey.replace(/^`?\[[ xX]\]`?\s*/, '').trim();
@@ -639,12 +698,12 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                               title={`${cleanKey}: ${fieldVal}`}
                               className="flex items-start gap-1.5 text-xs leading-relaxed"
                             >
-                              <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                              <Sparkles className="w-3.5 h-3.5 text-[#9c6318] shrink-0 mt-0.5" />
                               <div className={isTraitsExpanded ? '' : 'line-clamp-1'}>
-                                <span className="text-amber-300 font-semibold">
+                                <span className="text-[#5c2308] font-bold">
                                   {cleanKey}:{' '}
                                 </span>
-                                <span className="text-slate-200">
+                                <span className="text-[#352417]">
                                   <WikiText
                                     text={fieldVal}
                                     entities={entities}
@@ -656,7 +715,7 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                           );
                         })}
 
-                        <div className="flex items-center justify-end gap-1 text-[11px] text-amber-300/90 hover:text-amber-200 font-semibold pt-0.5">
+                        <div className="flex items-center justify-end gap-1 text-[11px] text-[#7a1e1e] hover:text-[#5c1916] font-bold pt-0.5">
                           {isTraitsExpanded ? (
                             <>
                               <span>Contraer rasgos</span>
@@ -690,33 +749,36 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
           onClick={() => setDetailCharId(null)}
         >
           <div
-            className="w-full max-w-3xl max-h-[88vh] rounded-2xl border border-amber-500/35 bg-slate-900 shadow-2xl flex flex-col overflow-hidden"
+            className="w-full max-w-3xl max-h-[88vh] rounded-2xl parchment-panel shadow-2xl flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header del Modal */}
-            <div className="p-4 sm:p-5 bg-slate-950/80 border-b border-slate-800 flex items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="font-display text-xl font-bold text-amber-300">
-                    {detailChar.name.replace(/_/g, ' ')}
-                  </h2>
-                  {detailChar.heroicInspiration && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-400/50">
-                      <Star className="w-3 h-3 fill-amber-300" />
-                      Inspiración Heroica
-                    </span>
-                  )}
+            <div className="p-4 sm:p-5 crimson-banner border-x-0 border-t-0 flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <CharacterPortrait char={detailChar} sizeClass="w-12 h-12" />
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-display text-xl font-bold text-[#fff1cf]">
+                      {detailChar.name.replace(/_/g, ' ')}
+                    </h2>
+                    {detailChar.heroicInspiration && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-[#e0b861] text-[#2b1e14] border border-[#7a4b10]">
+                        <Star className="w-3 h-3 fill-[#7a1e1e] text-[#7a1e1e]" />
+                        Inspiración Heroica
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[#e8cfa0] mt-0.5">
+                    {detailChar.race} • {detailChar.classAndLevel} • CA {detailChar.ac} • HP{' '}
+                    {detailChar.hpCurrent}/{detailChar.hpMax}
+                    {detailChar.hpTemp > 0 ? ` (+${detailChar.hpTemp} Temp)` : ''} • Dados de Golpe:{' '}
+                    {detailChar.hitDice}
+                  </p>
                 </div>
-                <p className="text-xs text-slate-300 mt-0.5">
-                  {detailChar.race} • {detailChar.classAndLevel} • CA {detailChar.ac} • HP{' '}
-                  {detailChar.hpCurrent}/{detailChar.hpMax}
-                  {detailChar.hpTemp > 0 ? ` (+${detailChar.hpTemp} Temp)` : ''} • Dados de Golpe:{' '}
-                  {detailChar.hitDice}
-                </p>
               </div>
 
               <div className="flex items-center gap-2">
-                {detailChar.level < 20 && onSendPrompt && (
+                {detailChar.level < 20 && canTriggerLevelUp && (
                   <button
                     type="button"
                     onClick={() => {
@@ -724,10 +786,10 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                       setDetailCharId(null);
                       setLevelUpCharId(cId);
                     }}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-xs font-bold text-amber-200 border border-amber-400/50 transition-colors"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg brass-btn text-xs font-bold transition-colors"
                     title="Abrir Asistente de Subida de Nivel (por PX o por Hito)"
                   >
-                    <ArrowUpCircle className="w-3.5 h-3.5 text-amber-300" />
+                    <ArrowUpCircle className="w-3.5 h-3.5" />
                     <span>Subir a Nivel {detailChar.level + 1}</span>
                   </button>
                 )}
@@ -738,15 +800,15 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                     setDetailCharId(null);
                     onSelectEntity(fName);
                   }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg brass-btn-dark text-xs"
                 >
-                  <FileText className="w-3.5 h-3.5 text-amber-400" />
+                  <FileText className="w-3.5 h-3.5 text-[#e0b861]" />
                   <span className="hidden sm:inline">Ver Nota .md</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setDetailCharId(null)}
-                  className="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-slate-100"
+                  className="p-1.5 rounded-lg brass-btn-dark"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -754,14 +816,14 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
             </div>
 
             {/* Pestañas */}
-            <div className="px-4 sm:px-5 pt-2 bg-slate-950/40 border-b border-slate-800 flex gap-2 overflow-x-auto">
+            <div className="px-4 sm:px-5 pt-2 bg-[#231710] border-b border-[#8c6223]/60 flex gap-2 overflow-x-auto">
               <button
                 type="button"
                 onClick={() => setActiveTab('inventory')}
                 className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
                   activeTab === 'inventory'
-                    ? 'border-amber-400 text-amber-300'
-                    : 'border-transparent text-slate-300 hover:text-slate-100'
+                    ? 'border-[#e0b861] text-[#f5d580]'
+                    : 'border-transparent text-[#c8b08a] hover:text-[#f8e7c4]'
                 }`}
               >
                 <Backpack className="w-3.5 h-3.5" />
@@ -773,8 +835,8 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                 onClick={() => setActiveTab('spells')}
                 className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
                   activeTab === 'spells'
-                    ? 'border-sky-400 text-sky-300'
-                    : 'border-transparent text-slate-300 hover:text-slate-100'
+                    ? 'border-[#e0b861] text-[#f5d580]'
+                    : 'border-transparent text-[#c8b08a] hover:text-[#f8e7c4]'
                 }`}
               >
                 <Wand2 className="w-3.5 h-3.5" />
@@ -786,8 +848,8 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                 onClick={() => setActiveTab('roadmap')}
                 className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
                   activeTab === 'roadmap'
-                    ? 'border-emerald-400 text-emerald-300'
-                    : 'border-transparent text-slate-300 hover:text-slate-100'
+                    ? 'border-[#e0b861] text-[#f5d580]'
+                    : 'border-transparent text-[#c8b08a] hover:text-[#f8e7c4]'
                 }`}
               >
                 <GitBranch className="w-3.5 h-3.5" />
@@ -802,26 +864,26 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                 <div className="space-y-5">
                   {/* Riqueza / Monedas */}
                   <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2 flex items-center gap-1.5">
-                      <Coins className="w-3.5 h-3.5 text-amber-400" />
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c412b] mb-2 flex items-center gap-1.5">
+                      <Coins className="w-3.5 h-3.5 text-[#9c6318]" />
                       <span>Bolsa de Monedas</span>
                     </h3>
                     <div className="grid grid-cols-5 gap-2">
                       {(
                         [
-                          ['PC', detailChar.currencies.pc, 'text-amber-500'],
-                          ['PP', detailChar.currencies.pp, 'text-slate-200'],
-                          ['PE', detailChar.currencies.pe, 'text-cyan-300'],
-                          ['PO', detailChar.currencies.po, 'text-amber-300'],
-                          ['PPT', detailChar.currencies.ppt, 'text-sky-200'],
+                          ['PC', detailChar.currencies.pc, 'text-[#7a4b10]'],
+                          ['PP', detailChar.currencies.pp, 'text-[#4a3525]'],
+                          ['PE', detailChar.currencies.pe, 'text-[#1e4e79]'],
+                          ['PO', detailChar.currencies.po, 'text-[#8c5a14]'],
+                          ['PPT', detailChar.currencies.ppt, 'text-[#2b4d6f]'],
                         ] as const
                       ).map(([label, amount, color]) => (
                         <div
                           key={label}
-                          className="rounded-lg bg-slate-950/80 border border-slate-800 p-2.5 text-center"
+                          className="rounded-lg parchment-card p-2.5 text-center"
                         >
-                          <div className="text-xs font-bold text-slate-400">{label}</div>
-                          <div className={`font-mono text-base font-bold ${color}`}>
+                          <div className="text-xs font-bold text-[#5c412b]">{label}</div>
+                          <div className={`font-mono text-base font-extrabold ${color}`}>
                             {amount}
                           </div>
                         </div>
@@ -831,8 +893,8 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
 
                   {/* Sintonización (Máx. 3) */}
                   <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2 flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c412b] mb-2 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-[#6b2d7a]" />
                       <span>Sintonización con Objetos Mágicos (Máx. 3)</span>
                     </h3>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -848,14 +910,14 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                           key={idx}
                           className={`rounded-lg border p-2.5 text-xs flex items-center gap-2 ${
                             slot.active
-                              ? 'bg-purple-950/30 border-purple-500/40 text-purple-200'
-                              : 'bg-slate-950/50 border-slate-800 text-slate-400'
+                              ? 'bg-[#6b2d7a]/15 border-[#6b2d7a]/45 text-[#481754] font-semibold'
+                              : 'parchment-card text-[#6d4f33]'
                           }`}
                         >
                           {slot.active ? (
-                            <CheckCircle2 className="w-4 h-4 text-purple-400 shrink-0" />
+                            <CheckCircle2 className="w-4 h-4 text-[#6b2d7a] shrink-0" />
                           ) : (
-                            <Circle className="w-4 h-4 text-slate-500 shrink-0" />
+                            <Circle className="w-4 h-4 text-[#8c6223] shrink-0" />
                           )}
                           <span className="truncate">
                             <WikiText
@@ -874,18 +936,18 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
 
                   {/* Lista de Inventario */}
                   <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2 flex items-center gap-1.5">
-                      <Backpack className="w-3.5 h-3.5 text-amber-400" />
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c412b] mb-2 flex items-center gap-1.5">
+                      <Backpack className="w-3.5 h-3.5 text-[#9c6318]" />
                       <span>Inventario ({detailChar.inventory.length})</span>
                     </h3>
                     {detailChar.inventory.length === 0 ? (
-                      <p className="text-xs text-slate-400">Sin objetos registrados.</p>
+                      <p className="text-xs text-[#6d4f33]">Sin objetos registrados.</p>
                     ) : (
                       <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {detailChar.inventory.map((item, idx) => (
                           <li
                             key={idx}
-                            className="rounded-lg bg-slate-950/70 border border-slate-800 px-3 py-2 text-xs text-slate-200"
+                            className="rounded-lg parchment-card px-3 py-2 text-xs text-[#2b1e14]"
                           >
                             <WikiText
                               text={item}
@@ -907,8 +969,8 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
               {activeTab === 'spells' && (
                 <div className="space-y-5">
                   {!detailChar.spellcasting ? (
-                    <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-8 text-center text-sm text-slate-300">
-                      <BookOpen className="w-8 h-8 text-slate-500 mx-auto mb-2" />
+                    <div className="rounded-xl parchment-card p-8 text-center text-sm text-[#4a3525]">
+                      <BookOpen className="w-8 h-8 text-[#8c6223] mx-auto mb-2" />
                       Este personaje no tiene capacidades mágicas o aún no ha desbloqueado conjuros.
                     </div>
                   ) : (
@@ -1092,7 +1154,9 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
           character={levelUpChar}
           onClose={() => setLevelUpCharId(null)}
           onConfirmLevelUp={(prompt) => {
-            if (onSendPrompt) {
+            if (onSubmitLevelUp) {
+              onSubmitLevelUp(levelUpChar, prompt);
+            } else if (onSendPrompt) {
               onSendPrompt(prompt, false);
             }
           }}
@@ -1117,7 +1181,14 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
   onSelectEntity,
   onSendPrompt,
   onSuggestAction,
+  isDmUnlocked = false,
+  allowPlayerLevelUp = false,
+  onToggleAllowLevelUp,
+  onSubmitLevelUp,
 }) => {
+  const canTriggerLevelUp = Boolean(
+    isDmUnlocked ? onSendPrompt || onSubmitLevelUp : allowPlayerLevelUp && onSubmitLevelUp
+  );
   const [selectedCharId, setSelectedCharId] = useState<string | null>(
     characters[0]?.id ?? null
   );
@@ -1184,14 +1255,27 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Columna Izquierda: Lista de todos los personajes del grupo (3 cols) */}
       <div className="lg:col-span-3 space-y-3">
-        <div className="flex items-center justify-between px-1">
+        <div className="flex items-center justify-between px-1 gap-2">
           <div className="flex items-center gap-2">
-            <UserCheck className="w-4 h-4 text-amber-400" />
-            <h2 className="font-display text-xs uppercase tracking-wider font-bold text-amber-300">
+            <UserCheck className="w-4 h-4 text-[#e0b861]" />
+            <h2 className="font-display text-xs uppercase tracking-wider font-bold text-[#f3d99d]">
               Grupo de Aventureros ({characters.length})
             </h2>
           </div>
-          <span className="text-[11px] font-mono text-slate-400">Selecciona uno</span>
+          {isDmUnlocked && onToggleAllowLevelUp ? (
+            <button
+              type="button"
+              onClick={onToggleAllowLevelUp}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold ${
+                allowPlayerLevelUp ? 'brass-btn' : 'brass-btn-dark'
+              }`}
+            >
+              <ArrowUpCircle className="w-3 h-3" />
+              <span>{allowPlayerLevelUp ? 'Subida PJ: ON' : 'Subida PJ: OFF'}</span>
+            </button>
+          ) : (
+            <span className="text-[11px] font-mono text-[#c8b08a]">Selecciona uno</span>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
@@ -1206,29 +1290,47 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
                   setSelectedCharId(char.id);
                   setQuickRoll(null);
                 }}
-                className={`text-left rounded-xl border p-3.5 transition-all ${
+                className={`text-left rounded-xl p-3.5 transition-all ${
                   isSelected
-                    ? 'bg-slate-900 border-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.18)] ring-1 ring-amber-400/50'
-                    : 'bg-slate-900/70 border-slate-800 hover:border-slate-700 hover:bg-slate-900'
+                    ? 'parchment-panel ring-2 ring-[#f0cb75] shadow-[0_0_20px_rgba(224,184,97,0.35)]'
+                    : 'leather-panel hover:border-[#c89b3c]/70'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-display text-sm font-bold text-slate-100 truncate">
-                        {char.name.replace(/_/g, ' ')}
-                      </span>
-                      {char.heroicInspiration && (
-                        <Star className="w-3.5 h-3.5 text-amber-300 fill-amber-300 shrink-0" />
-                      )}
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <CharacterPortrait char={char} sizeClass="w-11 h-11" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`font-display text-sm font-bold truncate ${
+                            isSelected ? 'text-[#3d1611]' : 'text-[#f8e7c4]'
+                          }`}
+                        >
+                          {char.name.replace(/_/g, ' ')}
+                        </span>
+                        {char.heroicInspiration && (
+                          <Star className="w-3.5 h-3.5 text-[#e0b861] fill-[#e0b861] shrink-0" />
+                        )}
+                      </div>
+                      <p
+                        className={`text-xs truncate ${
+                          isSelected ? 'text-[#4a3525]' : 'text-[#c8b08a]'
+                        }`}
+                      >
+                        {char.race} •{' '}
+                        <span
+                          className={
+                            isSelected ? 'text-[#7a1e1e] font-bold' : 'text-[#f0cb75]'
+                          }
+                        >
+                          {char.classAndLevel}
+                        </span>
+                      </p>
                     </div>
-                    <p className="text-xs text-slate-400 truncate">
-                      {char.race} • <span className="text-amber-300">{char.classAndLevel}</span>
-                    </p>
                   </div>
-                  <div className="px-2 py-1 rounded-lg bg-slate-950 border border-amber-500/40 text-center shrink-0">
-                    <div className="text-[9px] uppercase text-slate-400 leading-none">CA</div>
-                    <div className="font-mono text-sm font-extrabold text-slate-100">
+                  <div className="px-2 py-1 rounded-lg bg-[#1c130d] border border-[#c89b3c]/60 text-center shrink-0">
+                    <div className="text-[9px] uppercase text-[#c8a870] leading-none">CA</div>
+                    <div className="font-mono text-sm font-extrabold text-[#fff1cf]">
                       {char.ac}
                     </div>
                   </div>
@@ -1270,32 +1372,35 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
 
       {/* Columna Derecha: Vista Grande Detallada del Personaje Seleccionado (9 cols) */}
       <div className="lg:col-span-9 space-y-5">
-        {/* Cabecera Principal del Personaje */}
-        <div className="rounded-2xl border border-amber-500/35 bg-slate-900/85 p-5 shadow-xl space-y-4">
+        {/* Cabecera Principal del Personaje en Pergamino */}
+        <div className="rounded-2xl parchment-panel p-5 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="font-display text-2xl font-extrabold text-amber-300">
-                  {selectedChar.name.replace(/_/g, ' ')}
-                </h1>
-                {selectedChar.heroicInspiration && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-400/50">
-                    <Star className="w-3.5 h-3.5 fill-amber-300" />
-                    Inspiración Heroica
+            <div className="flex items-center gap-4">
+              <CharacterPortrait char={selectedChar} sizeClass="w-20 h-20" />
+              <div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h1 className="font-display text-2xl font-extrabold text-[#3d1611]">
+                    {selectedChar.name.replace(/_/g, ' ')}
+                  </h1>
+                  {selectedChar.heroicInspiration && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#e0b861] text-[#2b1e14] border border-[#7a4b10]">
+                      <Star className="w-3.5 h-3.5 fill-[#7a1e1e] text-[#7a1e1e]" />
+                      Inspiración Heroica
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm text-[#4a3525] mt-1 font-medium">
+                  {selectedChar.race} •{' '}
+                  <span className="text-[#7a1e1e] font-bold">
+                    {selectedChar.classAndLevel}
                   </span>
-                )}
+                  {selectedChar.subclass ? ` (${selectedChar.subclass})` : ''}
+                </p>
               </div>
-              <p className="text-sm text-slate-300 mt-1">
-                {selectedChar.race} •{' '}
-                <span className="text-amber-300 font-semibold">
-                  {selectedChar.classAndLevel}
-                </span>
-                {selectedChar.subclass ? ` (${selectedChar.subclass})` : ''}
-              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {selectedChar.level < 20 && onSendPrompt && (
+              {selectedChar.level < 20 && canTriggerLevelUp && (
                 <button
                   type="button"
                   onClick={() => setLevelUpCharId(selectedChar.id)}
@@ -1322,20 +1427,20 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
 
           {/* Vitales de Combate y Estadísticas Rápidas */}
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
-            <div className="col-span-2 rounded-xl bg-slate-950/85 border border-slate-800 p-3">
+            <div className="col-span-2 rounded-xl bg-[#22160f] border border-[#8c6223]/70 p-3">
               <div className="flex items-center justify-between text-xs mb-1.5">
-                <span className="flex items-center gap-1.5 font-bold text-slate-200">
+                <span className="flex items-center gap-1.5 font-bold text-[#f3e5c8]">
                   <Heart className={`w-4 h-4 ${selHp.textColor}`} />
                   <span>Puntos de Golpe</span>
                 </span>
-                <span className="font-mono text-base font-extrabold text-slate-100">
+                <span className="font-mono text-base font-extrabold text-[#fff1cf]">
                   {selectedChar.hpCurrent} / {selectedChar.hpMax}
                   {selectedChar.hpTemp > 0 ? (
                     <span className="text-sky-300 text-xs ml-1">(+{selectedChar.hpTemp})</span>
                   ) : null}
                 </span>
               </div>
-              <div className="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden">
+              <div className="w-full h-2.5 bg-[#120c08] rounded-full overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all ${selHp.barColor}`}
                   style={{ width: `${selHp.pct}%` }}
@@ -1343,51 +1448,51 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
               </div>
             </div>
 
-            <div className="rounded-xl bg-slate-950/85 border border-amber-500/40 p-3 text-center">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+            <div className="rounded-xl bg-[#22160f] border border-[#c89b3c] p-3 text-center">
+              <div className="text-[10px] uppercase tracking-wider text-[#d4b886] font-bold">
                 Clase Armadura
               </div>
-              <div className="font-mono text-xl font-extrabold text-amber-300 mt-0.5">
+              <div className="font-mono text-xl font-extrabold text-[#f0cb75] mt-0.5">
                 {selectedChar.ac}
               </div>
             </div>
 
-            <div className="rounded-xl bg-slate-950/85 border border-slate-800 p-3 text-center">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+            <div className="rounded-xl parchment-card p-3 text-center">
+              <div className="text-[10px] uppercase tracking-wider text-[#5c412b] font-bold">
                 Dados de Golpe
               </div>
-              <div className="font-mono text-sm font-bold text-slate-100 mt-1">
+              <div className="font-mono text-sm font-bold text-[#2b1e14] mt-1">
                 {selectedChar.hitDice || '—'}
               </div>
             </div>
 
-            <div className="rounded-xl bg-slate-950/85 border border-slate-800 p-3 text-center">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+            <div className="rounded-xl parchment-card p-3 text-center">
+              <div className="text-[10px] uppercase tracking-wider text-[#5c412b] font-bold">
                 Velocidad / Inic.
               </div>
-              <div className="font-mono text-xs font-bold text-slate-100 mt-1">
+              <div className="font-mono text-xs font-bold text-[#2b1e14] mt-1">
                 {selectedChar.speed || '30 ft'} • {selectedChar.initiative || '+0'}
               </div>
             </div>
 
-            <div className="rounded-xl bg-slate-950/85 border border-slate-800 p-3 text-center">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+            <div className="rounded-xl parchment-card p-3 text-center">
+              <div className="text-[10px] uppercase tracking-wider text-[#5c412b] font-bold">
                 Experiencia (PX)
               </div>
-              <div className="font-mono text-xs font-bold text-amber-300 mt-0.5">
+              <div className="font-mono text-xs font-bold text-[#7a1e1e] mt-0.5">
                 {selectedChar.xp}
                 {selNextXp !== null ? ` / ${selNextXp}` : ' (Máx)'}
               </div>
-              <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden mt-1.5">
+              <div className="w-full h-1.5 bg-[#cbb07b] rounded-full overflow-hidden mt-1.5">
                 <div
-                  className="h-full rounded-full bg-sky-400"
+                  className="h-full rounded-full bg-[#1e4e79]"
                   style={{ width: `${selXpProgress}%` }}
                 />
               </div>
             </div>
           </div>
 
-          {/* Puntuaciones de Característica Interactivas (6 columnas) */}
+          {/* Puntuaciones de Característica Interactivas en Escudos Metálicos */}
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
             {statKeys.map((stat) => {
               const attr = selectedChar.attributes[stat];
@@ -1407,15 +1512,15 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
                     });
                   }}
                   title={`Clic para tirar 1d20 ${formatMod(attr.modifier)} (${stat})`}
-                  className="rounded-xl bg-slate-950/90 hover:bg-amber-500/15 border border-slate-800 hover:border-amber-500/50 p-2.5 text-center transition-all group"
+                  className="shield-stat border border-[#c89b3c]/60 hover:brightness-125 pt-2 pb-3 px-2 text-center transition-all group"
                 >
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 group-hover:text-amber-300">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#d4b886] group-hover:text-[#fff1cf]">
                     {stat}
                   </div>
-                  <div className="font-mono text-lg font-extrabold text-amber-300 leading-tight">
+                  <div className="font-mono text-lg font-extrabold text-[#f0cb75] leading-tight">
                     {formatMod(attr.modifier)}
                   </div>
-                  <div className="font-mono text-xs text-slate-400">{attr.score}</div>
+                  <div className="font-mono text-xs text-[#b79d77]">{attr.score}</div>
                 </button>
               );
             })}
@@ -1482,15 +1587,15 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
         {/* Grid Inferior de 3 Columnas: Combate/Habilidades, Inventario/Monedas, Conjuros/Hoja de Ruta */}
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
           {/* Sub-columna 1: Combate, Salvaciones y Habilidades */}
-          <div className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-4 space-y-4">
-            <h3 className="font-display text-xs uppercase tracking-wider font-bold text-amber-300 flex items-center gap-2">
-              <Sword className="w-4 h-4 text-rose-400" />
+          <div className="rounded-2xl parchment-panel p-4 space-y-4">
+            <h3 className="font-display text-xs uppercase tracking-wider font-extrabold text-[#5c1916] flex items-center gap-2 border-b border-[#b89154]/60 pb-2">
+              <Sword className="w-4 h-4 text-[#8b1e1e]" />
               <span>Combate, Habilidades y Estados</span>
             </h3>
 
             {selectedChar.conditions.length > 0 && (
               <div>
-                <div className="text-[11px] font-bold uppercase text-rose-300 mb-1.5">
+                <div className="text-[11px] font-bold uppercase text-[#7a1e1e] mb-1.5">
                   Estados Activos
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1498,9 +1603,9 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
                     <span
                       key={idx}
                       title={conditionsMap[cond.toLowerCase()] || cond}
-                      className="px-2 py-1 rounded-lg text-xs font-medium bg-rose-950/60 border border-rose-500/40 text-rose-200"
+                      className="px-2 py-1 rounded-lg text-xs font-bold bg-[#8b1e1e] border border-[#5c1916] text-[#fff1cf]"
                     >
-                      <AlertTriangle className="w-3 h-3 inline mr-1 text-rose-400" />
+                      <AlertTriangle className="w-3 h-3 inline mr-1 text-[#f0cb75]" />
                       {cond}
                     </span>
                   ))}
@@ -1509,17 +1614,17 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
             )}
 
             <div>
-              <div className="text-[11px] font-bold uppercase text-slate-400 mb-1.5">
+              <div className="text-[11px] font-bold uppercase text-[#5c412b] mb-1.5">
                 Ataques y Armas
               </div>
               {selectedChar.attacks.length === 0 ? (
-                <p className="text-xs text-slate-500">Sin ataques registrados.</p>
+                <p className="text-xs text-[#6d4f33]">Sin ataques registrados.</p>
               ) : (
                 <ul className="space-y-1.5">
                   {selectedChar.attacks.map((atk, idx) => (
                     <li
                       key={idx}
-                      className="rounded-lg bg-slate-950/75 border border-slate-800 px-3 py-2 text-xs text-slate-200"
+                      className="rounded-lg parchment-card px-3 py-2 text-xs text-[#2b1e14]"
                     >
                       <WikiText
                         text={atk}
@@ -1534,14 +1639,14 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
 
             {selectedChar.savingThrows.length > 0 && (
               <div>
-                <div className="text-[11px] font-bold uppercase text-slate-400 mb-1.5">
+                <div className="text-[11px] font-bold uppercase text-[#5c412b] mb-1.5">
                   Tiradas de Salvación
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {selectedChar.savingThrows.map((st, idx) => (
                     <span
                       key={idx}
-                      className="px-2 py-1 rounded-lg bg-slate-950/75 border border-slate-800 text-xs text-slate-200"
+                      className="px-2 py-1 rounded-lg parchment-card text-xs font-medium text-[#2b1e14]"
                     >
                       {st}
                     </span>
@@ -1552,14 +1657,14 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
 
             {selectedChar.skills.length > 0 && (
               <div>
-                <div className="text-[11px] font-bold uppercase text-slate-400 mb-1.5">
+                <div className="text-[11px] font-bold uppercase text-[#5c412b] mb-1.5">
                   Habilidades
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {selectedChar.skills.map((sk, idx) => (
                     <span
                       key={idx}
-                      className="px-2 py-1 rounded-lg bg-slate-950/75 border border-slate-800 text-xs text-slate-200"
+                      className="px-2 py-1 rounded-lg parchment-card text-xs font-medium text-[#2b1e14]"
                     >
                       {sk}
                     </span>
@@ -1570,10 +1675,10 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
 
             {selectedChar.backgroundNotes && (
               <div>
-                <div className="text-[11px] font-bold uppercase text-slate-400 mb-1.5">
+                <div className="text-[11px] font-bold uppercase text-[#5c412b] mb-1.5">
                   Trasfondo y Notas
                 </div>
-                <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-line">
+                <p className="text-xs text-[#352417] leading-relaxed whitespace-pre-line">
                   <WikiText
                     text={selectedChar.backgroundNotes}
                     entities={entities}
@@ -1585,9 +1690,9 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
           </div>
 
           {/* Sub-columna 2: Inventario, Monedas y Sintonización */}
-          <div className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-4 space-y-4">
-            <h3 className="font-display text-xs uppercase tracking-wider font-bold text-amber-300 flex items-center gap-2">
-              <Backpack className="w-4 h-4 text-amber-400" />
+          <div className="rounded-2xl parchment-panel p-4 space-y-4">
+            <h3 className="font-display text-xs uppercase tracking-wider font-extrabold text-[#5c1916] flex items-center gap-2 border-b border-[#b89154]/60 pb-2">
+              <Backpack className="w-4 h-4 text-[#9c6318]" />
               <span>Inventario, Monedas y Sintonización</span>
             </h3>
 
@@ -1595,26 +1700,26 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
             <div className="grid grid-cols-5 gap-1.5">
               {(
                 [
-                  ['PC', selectedChar.currencies.pc, 'text-amber-500'],
-                  ['PP', selectedChar.currencies.pp, 'text-slate-200'],
-                  ['PE', selectedChar.currencies.pe, 'text-cyan-300'],
-                  ['PO', selectedChar.currencies.po, 'text-amber-300'],
-                  ['PPT', selectedChar.currencies.ppt, 'text-sky-200'],
+                  ['PC', selectedChar.currencies.pc, 'text-[#7a4b10]'],
+                  ['PP', selectedChar.currencies.pp, 'text-[#4a3525]'],
+                  ['PE', selectedChar.currencies.pe, 'text-[#1e4e79]'],
+                  ['PO', selectedChar.currencies.po, 'text-[#8c5a14]'],
+                  ['PPT', selectedChar.currencies.ppt, 'text-[#2b4d6f]'],
                 ] as const
               ).map(([label, amount, color]) => (
                 <div
                   key={label}
-                  className="rounded-lg bg-slate-950/80 border border-slate-800 p-2 text-center"
+                  className="rounded-lg parchment-card p-2 text-center"
                 >
-                  <div className="text-[10px] font-bold text-slate-400">{label}</div>
-                  <div className={`font-mono text-sm font-bold ${color}`}>{amount}</div>
+                  <div className="text-[10px] font-bold text-[#5c412b]">{label}</div>
+                  <div className={`font-mono text-sm font-extrabold ${color}`}>{amount}</div>
                 </div>
               ))}
             </div>
 
             {/* Sintonización */}
             <div>
-              <div className="text-[11px] font-bold uppercase text-slate-400 mb-1.5">
+              <div className="text-[11px] font-bold uppercase text-[#5c412b] mb-1.5">
                 Sintonización (Máx. 3)
               </div>
               <div className="space-y-1.5">
@@ -1630,14 +1735,14 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
                     key={idx}
                     className={`rounded-lg border px-2.5 py-1.5 text-xs flex items-center gap-2 ${
                       slot.active
-                        ? 'bg-purple-950/30 border-purple-500/40 text-purple-200'
-                        : 'bg-slate-950/50 border-slate-800 text-slate-400'
+                        ? 'bg-[#6b2d7a]/15 border-[#6b2d7a]/45 text-[#481754] font-semibold'
+                        : 'parchment-card text-[#6d4f33]'
                     }`}
                   >
                     {slot.active ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#6b2d7a] shrink-0" />
                     ) : (
-                      <Circle className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <Circle className="w-3.5 h-3.5 text-[#8c6223] shrink-0" />
                     )}
                     <span className="truncate">
                       <WikiText
@@ -1653,17 +1758,17 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
 
             {/* Lista de Objetos */}
             <div>
-              <div className="text-[11px] font-bold uppercase text-slate-400 mb-1.5">
+              <div className="text-[11px] font-bold uppercase text-[#5c412b] mb-1.5">
                 Objetos en Mochila ({selectedChar.inventory.length})
               </div>
               {selectedChar.inventory.length === 0 ? (
-                <p className="text-xs text-slate-500">Sin objetos registrados.</p>
+                <p className="text-xs text-[#6d4f33]">Sin objetos registrados.</p>
               ) : (
                 <ul className="space-y-1.5 max-h-[380px] overflow-y-auto pr-1">
                   {selectedChar.inventory.map((item, idx) => (
                     <li
                       key={idx}
-                      className="rounded-lg bg-slate-950/75 border border-slate-800 px-3 py-2 text-xs text-slate-200"
+                      className="rounded-lg parchment-card px-3 py-2 text-xs text-[#2b1e14]"
                     >
                       <WikiText
                         text={item}
@@ -1678,30 +1783,30 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
           </div>
 
           {/* Sub-columna 3: Conjuros y Hoja de Ruta 1-20 */}
-          <div className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-4 space-y-4">
-            <h3 className="font-display text-xs uppercase tracking-wider font-bold text-sky-300 flex items-center gap-2">
-              <Wand2 className="w-4 h-4 text-sky-400" />
+          <div className="rounded-2xl parchment-panel p-4 space-y-4">
+            <h3 className="font-display text-xs uppercase tracking-wider font-extrabold text-[#133554] flex items-center gap-2 border-b border-[#b89154]/60 pb-2">
+              <Wand2 className="w-4 h-4 text-[#1e4e79]" />
               <span>Conjuros y Hoja de Ruta (1–20)</span>
             </h3>
 
             {selectedChar.spellcasting && (
               <div className="space-y-3">
                 <div className="grid grid-cols-3 gap-2">
-                  <div className="rounded-lg bg-slate-950/80 border border-slate-800 p-2 text-center">
-                    <div className="text-[10px] uppercase text-slate-400">Aptitud</div>
-                    <div className="text-xs font-bold text-sky-300">
+                  <div className="rounded-lg parchment-card p-2 text-center">
+                    <div className="text-[10px] uppercase text-[#5c412b] font-bold">Aptitud</div>
+                    <div className="text-xs font-extrabold text-[#1e4e79]">
                       {selectedChar.spellcasting.ability} ({selectedChar.spellcasting.modifier})
                     </div>
                   </div>
-                  <div className="rounded-lg bg-slate-950/80 border border-slate-800 p-2 text-center">
-                    <div className="text-[10px] uppercase text-slate-400">CD Salv.</div>
-                    <div className="font-mono text-xs font-bold text-amber-300">
+                  <div className="rounded-lg parchment-card p-2 text-center">
+                    <div className="text-[10px] uppercase text-[#5c412b] font-bold">CD Salv.</div>
+                    <div className="font-mono text-xs font-extrabold text-[#7a1e1e]">
                       {selectedChar.spellcasting.saveDc}
                     </div>
                   </div>
-                  <div className="rounded-lg bg-slate-950/80 border border-slate-800 p-2 text-center">
-                    <div className="text-[10px] uppercase text-slate-400">Ataque</div>
-                    <div className="font-mono text-xs font-bold text-rose-300">
+                  <div className="rounded-lg parchment-card p-2 text-center">
+                    <div className="text-[10px] uppercase text-[#5c412b] font-bold">Ataque</div>
+                    <div className="font-mono text-xs font-extrabold text-[#8b1e1e]">
                       {selectedChar.spellcasting.attackBonus}
                     </div>
                   </div>
@@ -1716,12 +1821,12 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
                         return (
                           <div
                             key={slot.level}
-                            className="rounded-lg bg-slate-950/80 border border-sky-500/30 p-2 text-center"
+                            className="rounded-lg bg-[#1e4e79]/10 border border-[#1e4e79]/40 p-2 text-center"
                           >
-                            <div className="text-[10px] font-bold text-sky-300 uppercase">
+                            <div className="text-[10px] font-bold text-[#1e4e79] uppercase">
                               Niv. {slot.level}
                             </div>
-                            <div className="font-mono text-xs font-bold text-slate-100">
+                            <div className="font-mono text-xs font-extrabold text-[#2b1e14]">
                               {available}/{slot.total}
                             </div>
                           </div>
@@ -1731,25 +1836,25 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
                 )}
 
                 {selectedChar.spellcasting.preparedSpells.length > 0 && (
-                  <div className="overflow-x-auto rounded-lg border border-slate-800 max-h-56 overflow-y-auto">
+                  <div className="overflow-x-auto rounded-lg border border-[#b89154] max-h-56 overflow-y-auto">
                     <table className="w-full text-left text-xs border-collapse">
-                      <thead className="bg-slate-950 text-slate-300 sticky top-0">
+                      <thead className="bg-[#d7bc88] text-[#2b1e14] sticky top-0">
                         <tr>
                           <th className="py-1.5 px-2">Niv.</th>
                           <th className="py-1.5 px-2">Conjuro</th>
                           <th className="py-1.5 px-2">Alcance</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-800/70">
+                      <tbody className="divide-y divide-[#b89154]/50">
                         {selectedChar.spellcasting.preparedSpells.map((sp, i) => (
-                          <tr key={i} className="bg-slate-900/60" title={sp.notes}>
-                            <td className="py-1.5 px-2 font-mono text-sky-300">
+                          <tr key={i} className="bg-[#f5e9cc]" title={sp.notes}>
+                            <td className="py-1.5 px-2 font-mono font-bold text-[#1e4e79]">
                               {sp.level === 0 ? 'Truco' : sp.level}
                             </td>
-                            <td className="py-1.5 px-2 font-semibold text-slate-100">
+                            <td className="py-1.5 px-2 font-bold text-[#2b1e14]">
                               {sp.name}
                             </td>
-                            <td className="py-1.5 px-2 text-slate-300">{sp.range}</td>
+                            <td className="py-1.5 px-2 text-[#4a3525]">{sp.range}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1761,18 +1866,18 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
 
             {/* Hoja de Ruta 1-20 */}
             <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
-              <div className="text-[11px] font-bold uppercase text-slate-400">
+              <div className="text-[11px] font-bold uppercase text-[#5c412b]">
                 Hoja de Ruta de Clase (1–20)
               </div>
               {selectedChar.roadmap.length === 0 ? (
-                <p className="text-xs text-slate-500">Sin hoja de ruta registrada.</p>
+                <p className="text-xs text-[#6d4f33]">Sin hoja de ruta registrada.</p>
               ) : (
                 selectedChar.roadmap.map((tier) => (
                   <div
                     key={tier.levelLabel}
-                    className="rounded-xl border border-slate-800/90 bg-slate-950/60 p-2.5 space-y-1.5"
+                    className="rounded-xl parchment-card p-2.5 space-y-1.5"
                   >
-                    <div className="text-[11px] font-bold uppercase text-amber-300">
+                    <div className="text-[11px] font-extrabold uppercase text-[#7a1e1e]">
                       {tier.levelLabel}
                     </div>
                     <div className="space-y-1">
@@ -1781,17 +1886,17 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
                           key={idx}
                           className={`flex items-start gap-2 p-2 rounded-lg border text-xs ${
                             item.unlocked
-                              ? 'bg-emerald-950/25 border-emerald-500/35 text-slate-100'
-                              : 'bg-slate-900/50 border-slate-800/80 text-slate-400'
+                              ? 'bg-[#1d6b45]/15 border-[#1d6b45]/45 text-[#114a2e]'
+                              : 'bg-[#e7d4aa]/70 border-[#b89154]/60 text-[#4a3525]'
                           }`}
                         >
                           {item.unlocked ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[#1d6b45] shrink-0 mt-0.5" />
                           ) : (
-                            <Circle className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+                            <Circle className="w-3.5 h-3.5 text-[#8c6223] shrink-0 mt-0.5" />
                           )}
                           <div>
-                            <span className="font-semibold">{item.label}</span>
+                            <span className="font-bold">{item.label}</span>
                             {item.description && (
                               <span className="ml-1 opacity-90">{item.description}</span>
                             )}
@@ -1812,7 +1917,9 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
           character={levelUpChar}
           onClose={() => setLevelUpCharId(null)}
           onConfirmLevelUp={(prompt) => {
-            if (onSendPrompt) {
+            if (onSubmitLevelUp) {
+              onSubmitLevelUp(levelUpChar, prompt);
+            } else if (onSendPrompt) {
               onSendPrompt(prompt, false);
             }
           }}

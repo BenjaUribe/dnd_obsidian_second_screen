@@ -18,7 +18,7 @@ import {
   Compass,
   MessageSquare,
 } from 'lucide-react';
-import { VaultState } from './types';
+import { CharacterSheet, VaultState } from './types';
 import { PartyPanel, CharactersView } from './components/PartyPanel';
 import { SessionFeed } from './components/SessionFeed';
 import { QuestTracker } from './components/QuestTracker';
@@ -59,6 +59,7 @@ export const App: React.FC = () => {
   const [dmConversationId, setDmConversationId] = useState<string | null>(null);
   const [dmForceNewSession, setDmForceNewSession] = useState<boolean>(false);
   const [dmRehydrateContext, setDmRehydrateContext] = useState<boolean>(false);
+  const [allowPlayerLevelUp, setAllowPlayerLevelUp] = useState<boolean>(false);
 
   // Autenticación de DM mediante PIN
   const [dmPin, setDmPin] = useState<string>(() => {
@@ -156,6 +157,7 @@ export const App: React.FC = () => {
           if (Array.isArray(st.suggestions)) {
             setDmSuggestions(st.suggestions);
           }
+          setAllowPlayerLevelUp(Boolean(st.allowPlayerLevelUp));
         }
       })
       .catch(() => {});
@@ -206,6 +208,8 @@ export const App: React.FC = () => {
           setDmSuggestions((prev) => prev.filter((s) => s.id !== evt.id));
         } else if (evt.type === 'dm-suggestion-clear') {
           setDmSuggestions([]);
+        } else if (evt.type === 'dm-levelup-permission') {
+          setAllowPlayerLevelUp(Boolean(evt.allowed));
         } else if (evt.type === 'dm-start') {
           setDmProcessing(true);
           setDmToolLabel(null);
@@ -445,6 +449,90 @@ export const App: React.FC = () => {
     [isDmUnlocked, dmPin]
   );
 
+  const handleToggleAllowLevelUp = useCallback(async () => {
+    if (!isDmUnlocked) return;
+    try {
+      const res = await fetch('/api/dm/level-up-permission', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-dm-pin': dmPin,
+        },
+        body: JSON.stringify({ allowed: !allowPlayerLevelUp }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAllowPlayerLevelUp(Boolean(data.allowPlayerLevelUp));
+      }
+    } catch {
+      // Ignorar
+    }
+  }, [isDmUnlocked, dmPin, allowPlayerLevelUp]);
+
+  const handleSubmitLevelUp = useCallback(
+    async (character: CharacterSheet, prompt: string) => {
+      if (!isDmUnlocked && !allowPlayerLevelUp) {
+        setIsPinModalOpen(true);
+        return;
+      }
+
+      if (dashboardTab !== 'dm-chat') {
+        setIsDmChatOpen(true);
+      }
+
+      try {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+        };
+        if (dmPin) {
+          headers['x-dm-pin'] = dmPin;
+        }
+        const res = await fetch('/api/dm/player-level-up', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            prompt,
+            characterName: character.name.replace(/_/g, ' '),
+            targetLevel: character.level + 1,
+            campaign: vault?.activeCampaign,
+          }),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          setDmMessages((prev) => [
+            ...prev,
+            {
+              id: `err-${Date.now()}`,
+              role: 'error',
+              content: errData.error || `Error HTTP ${res.status}`,
+              timestamp: nowTime(),
+            },
+          ]);
+        }
+      } catch (err) {
+        setDmMessages((prev) => [
+          ...prev,
+          {
+            id: `err-${Date.now()}`,
+            role: 'error',
+            content:
+              err instanceof Error
+                ? err.message
+                : 'No se pudo enviar la subida de nivel.',
+            timestamp: nowTime(),
+          },
+        ]);
+      }
+    },
+    [
+      isDmUnlocked,
+      allowPlayerLevelUp,
+      dmPin,
+      vault?.activeCampaign,
+      dashboardTab,
+    ]
+  );
+
   const handleAbortDm = useCallback(async () => {
     if (!isDmUnlocked) return;
     try {
@@ -610,41 +698,41 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen flex flex-col text-slate-100">
-      {/* Barra Superior Táctica (Header HUD) — ocupa todo el ancho de la pantalla */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md px-4 lg:px-8 pt-3 pb-0">
+    <div className="min-h-screen flex flex-col text-[#f3e5c8]">
+      {/* Barra Superior Táctica (Header HUD) — estilo madera tallada y bronce */}
+      <header className="sticky top-0 z-30 border-b-2 border-[#8c6223]/70 bg-gradient-to-b from-[#231710] via-[#1a110b] to-[#130c08] shadow-[0_6px_22px_rgba(0,0,0,0.65)] px-4 lg:px-8 pt-3 pb-0">
         <div className="w-full flex flex-wrap items-center justify-between gap-3 pb-3">
           {/* Identidad del HUD */}
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center shadow-inner">
-              <Sparkles className="w-5 h-5 text-amber-400" />
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-b from-[#5c1916] to-[#360d0b] border border-[#c89b3c] flex items-center justify-center shadow-[0_0_12px_rgba(200,155,60,0.28)]">
+              <Sparkles className="w-5 h-5 text-[#f0cb75]" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="font-display text-base md:text-lg font-extrabold tracking-wide text-amber-300">
+                <h1 className="font-display text-base md:text-lg font-extrabold tracking-wider text-[#f3d58d] drop-shadow">
                   D&D 5e LIVE VAULT HUD
                 </h1>
-                <span className="hidden sm:inline-block text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-400">
-                  Obsidian Second Screen
+                <span className="hidden sm:inline-block text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-[#140d09] border border-[#8c6223]/60 text-[#cbb082]">
+                  Grimorio Digital
                 </span>
               </div>
-              <p className="text-[11px] font-mono text-slate-400 truncate max-w-md">
+              <p className="text-[11px] font-mono text-[#a98d62] truncate max-w-md">
                 {vault.vaultPath}
               </p>
             </div>
           </div>
 
-          {/* Controles derechos: Buscador (Ctrl+K), Atlas y Estado de Sincronización */}
-          <div className="flex items-center gap-2.5">
+          {/* Controles derechos: Buscador (Ctrl+K), Reglas, Campaña, PIN DM y Sincronización */}
+          <div className="flex items-center flex-wrap gap-2">
             {/* Botón Buscador Rápido Ctrl + K */}
             <button
               type="button"
               onClick={() => setIsSearchOpen(true)}
-              className="flex items-center gap-3 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/90 hover:border-amber-500/40 text-xs text-slate-300 transition-all"
+              className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl brass-btn-dark text-xs transition-all"
             >
-              <Search className="w-3.5 h-3.5 text-amber-400" />
+              <Search className="w-3.5 h-3.5 text-[#e0b861]" />
               <span className="hidden sm:inline">Buscar entidad o regla...</span>
-              <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-slate-950 text-slate-400 rounded border border-slate-800">
+              <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-[#120c08] text-[#c8a870] rounded border border-[#8c6223]/50">
                 Ctrl K
               </kbd>
             </button>
@@ -658,16 +746,16 @@ export const App: React.FC = () => {
                     vault.rules?.sections[0]?.title || '1. Economía de Acción y Estructura del Turno'
                   )
                 }
-                className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700/90 text-xs text-sky-300 transition-colors"
+                className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl brass-btn-dark text-xs transition-colors"
               >
-                <BookOpen className="w-3.5 h-3.5 text-sky-400" />
+                <BookOpen className="w-3.5 h-3.5 text-[#e0b861]" />
                 <span>Reglas 5e</span>
               </button>
             )}
 
             {/* Selector de Campaña Activa */}
-            <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700/90 hover:border-amber-500/40 transition-colors">
-              <FolderKanban className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl brass-btn-dark">
+              <FolderKanban className="w-3.5 h-3.5 text-[#e0b861] shrink-0" />
               <label htmlFor="campaign-selector" className="sr-only">
                 Campaña activa
               </label>
@@ -683,20 +771,20 @@ export const App: React.FC = () => {
                     ? `Campaña activa: Campañas/${vault.activeCampaign}`
                     : 'No se encontraron campañas en Campañas/'
                 }
-                className="bg-transparent text-xs font-medium text-amber-200 focus:outline-none cursor-pointer disabled:cursor-default disabled:opacity-80 pr-1 max-w-[180px] sm:max-w-[220px] truncate"
+                className="bg-transparent text-xs font-semibold text-[#f3d99d] focus:outline-none cursor-pointer disabled:cursor-default disabled:opacity-80 pr-1 max-w-[180px] sm:max-w-[220px] truncate"
               >
                 {vault.campaigns && vault.campaigns.length > 0 ? (
                   vault.campaigns.map((camp) => (
                     <option
                       key={camp}
                       value={camp}
-                      className="bg-slate-900 text-slate-100"
+                      className="bg-[#1b120d] text-[#f3e5c8]"
                     >
                       {camp.replace(/_/g, ' ')}
                     </option>
                   ))
                 ) : (
-                  <option value="" className="bg-slate-900 text-slate-400">
+                  <option value="" className="bg-[#1b120d] text-[#a98d62]">
                     Sin campañas
                   </option>
                 )}
@@ -712,20 +800,18 @@ export const App: React.FC = () => {
                   ? 'Modo DM desbloqueado (clic para volver a Modo Jugador)'
                   : 'Modo Jugador (solo lectura) — Clic para ingresar PIN de DM'
               }
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all ${
-                isDmUnlocked
-                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200 hover:bg-amber-500/30'
-                  : 'bg-slate-900 border-slate-700/90 text-slate-300 hover:border-amber-500/40 hover:text-amber-200'
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                isDmUnlocked ? 'brass-btn' : 'brass-btn-dark'
               }`}
             >
               {isDmUnlocked ? (
                 <>
-                  <Unlock className="w-3.5 h-3.5 text-amber-300" />
+                  <Unlock className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">DM Activo</span>
                 </>
               ) : (
                 <>
-                  <Lock className="w-3.5 h-3.5 text-slate-400" />
+                  <Lock className="w-3.5 h-3.5 text-[#e0b861]" />
                   <span className="hidden sm:inline">Modo Jugador</span>
                 </>
               )}
@@ -733,12 +819,12 @@ export const App: React.FC = () => {
 
             {/* Indicador de Estado de Conexión con Destello en Vivo */}
             <div
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-all ${
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all ${
                 syncFlash
-                  ? 'sync-flash bg-amber-500/25 border-amber-400 text-amber-200'
+                  ? 'sync-flash bg-[#5c3c13] border-[#f0cb75] text-[#fff1cf]'
                   : connected
-                  ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
-                  : 'bg-rose-950/50 border-rose-500/40 text-rose-300'
+                  ? 'bg-[#173322] border-[#2e7d4f] text-[#a7f3c4]'
+                  : 'bg-[#4f1919] border-[#b43c3c] text-[#fecaca]'
               }`}
               title={
                 vault.lastChangedFile
@@ -749,10 +835,10 @@ export const App: React.FC = () => {
               <Radio
                 className={`w-3.5 h-3.5 ${
                   syncFlash
-                    ? 'text-amber-300 animate-ping'
+                    ? 'text-[#f0cb75] animate-ping'
                     : connected
-                    ? 'text-emerald-400 animate-pulse'
-                    : 'text-rose-400'
+                    ? 'text-[#4ade80] animate-pulse'
+                    : 'text-[#f87171]'
                 }`}
               />
               <span className="hidden sm:inline">
@@ -766,8 +852,8 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        {/* Barra de Pestañas Principales del Dashboard */}
-        <nav className="w-full flex items-center gap-1.5 overflow-x-auto border-t border-slate-800/60 pt-2">
+        {/* Barra de Pestañas Principales del Dashboard estilo Grimorio */}
+        <nav className="w-full flex items-center gap-1.5 overflow-x-auto border-t border-[#8c6223]/40 pt-2">
           {(
             [
               {
@@ -813,15 +899,15 @@ export const App: React.FC = () => {
                 key={tab.id}
                 type="button"
                 onClick={() => setDashboardTab(tab.id)}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-t-xl text-xs font-bold border-b-2 transition-all whitespace-nowrap ${
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-t-xl text-xs font-display font-bold border-b-2 transition-all whitespace-nowrap ${
                   active
-                    ? 'bg-amber-500/15 text-amber-300 border-amber-400'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60 border-transparent'
+                    ? 'bg-[#362417] text-[#f5d580] border-[#e0b861] shadow-[inset_0_1px_0_rgba(240,203,117,0.25)]'
+                    : 'text-[#bfa478] hover:text-[#f3dcab] hover:bg-[#24170f] border-transparent'
                 }`}
               >
                 <Icon
                   className={`w-3.5 h-3.5 ${
-                    active ? 'text-amber-400' : 'text-slate-400'
+                    active ? 'text-[#e0b861]' : 'text-[#a98d62]'
                   }`}
                 />
                 <span>{tab.label}</span>
@@ -829,10 +915,10 @@ export const App: React.FC = () => {
                   <span
                     className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full border ${
                       'highlightBadge' in tab && tab.highlightBadge
-                        ? 'bg-amber-400 text-slate-950 border-amber-300 font-extrabold animate-pulse'
+                        ? 'bg-[#e0b861] text-[#1d1208] border-[#fff1cf] font-extrabold animate-pulse'
                         : active
-                        ? 'bg-slate-950 text-amber-300 border-amber-500/40'
-                        : 'bg-slate-900 text-slate-400 border-slate-800'
+                        ? 'bg-[#140d09] text-[#f0cb75] border-[#8c6223]/60'
+                        : 'bg-[#18100b] text-[#b79d77] border-[#6e4d20]/40'
                     }`}
                   >
                     {tab.badge}
@@ -863,18 +949,22 @@ export const App: React.FC = () => {
                 conditionsMap={vault.rules?.conditionsMap || {}}
                 onSelectEntity={(name) => setSelectedEntity(name)}
                 onSendPrompt={isDmUnlocked ? handleSendDmPrompt : undefined}
+                isDmUnlocked={isDmUnlocked}
+                allowPlayerLevelUp={allowPlayerLevelUp}
+                onToggleAllowLevelUp={handleToggleAllowLevelUp}
+                onSubmitLevelUp={handleSubmitLevelUp}
               />
 
-              {/* Tarjeta de Entidades del Mundo Indexadas */}
-              <section className="rounded-xl border border-slate-800/90 bg-slate-900/75 p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
+              {/* Tarjeta de Entidades del Mundo Indexadas en Pergamino */}
+              <section className="rounded-xl parchment-panel p-4 space-y-2.5">
+                <div className="flex items-center justify-between border-b border-[#b89154]/60 pb-2">
                   <div className="flex items-center gap-2">
-                    <Map className="w-4 h-4 text-amber-400" />
-                    <h2 className="font-display text-xs uppercase tracking-wider font-bold text-amber-300/90">
+                    <Map className="w-4 h-4 text-[#7a1e1e]" />
+                    <h2 className="font-display text-xs uppercase tracking-wider font-extrabold text-[#3d1611]">
                       Atlas del Mundo
                     </h2>
                   </div>
-                  <span className="font-mono text-[11px] text-slate-400">Mundo/**</span>
+                  <span className="font-mono text-[11px] text-[#5c412b]">Mundo/**</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {vault.entityList
@@ -884,7 +974,7 @@ export const App: React.FC = () => {
                         key={ent.id}
                         type="button"
                         onClick={() => setSelectedEntity(ent.name)}
-                        className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-950/80 hover:bg-amber-500/20 text-slate-200 hover:text-amber-300 border border-slate-800 hover:border-amber-500/40 transition-all"
+                        className="px-2.5 py-1 rounded-lg text-xs font-bold parchment-card text-[#2b1e14] hover:border-[#7a1e1e] hover:text-[#7a1e1e] transition-all"
                       >
                         {ent.name}
                       </button>
@@ -928,6 +1018,10 @@ export const App: React.FC = () => {
             onSelectEntity={(name) => setSelectedEntity(name)}
             onSendPrompt={isDmUnlocked ? handleSendDmPrompt : undefined}
             onSuggestAction={handleSendSuggestion}
+            isDmUnlocked={isDmUnlocked}
+            allowPlayerLevelUp={allowPlayerLevelUp}
+            onToggleAllowLevelUp={handleToggleAllowLevelUp}
+            onSubmitLevelUp={handleSubmitLevelUp}
           />
         )}
 
@@ -1028,6 +1122,10 @@ export const App: React.FC = () => {
                 conditionsMap={vault.rules?.conditionsMap || {}}
                 onSelectEntity={(name) => setSelectedEntity(name)}
                 onSendPrompt={isDmUnlocked ? handleSendDmPrompt : undefined}
+                isDmUnlocked={isDmUnlocked}
+                allowPlayerLevelUp={allowPlayerLevelUp}
+                onToggleAllowLevelUp={handleToggleAllowLevelUp}
+                onSubmitLevelUp={handleSubmitLevelUp}
               />
             </div>
           </div>
@@ -1060,7 +1158,7 @@ export const App: React.FC = () => {
           onClick={() => setIsPinModalOpen(false)}
         >
           <div
-            className="w-full max-w-sm rounded-2xl border border-amber-500/40 bg-slate-900 p-5 shadow-2xl space-y-4"
+            className="w-full max-w-sm rounded-2xl leather-panel p-5 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">

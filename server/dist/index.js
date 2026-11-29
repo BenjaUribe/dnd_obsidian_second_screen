@@ -12,6 +12,7 @@ const dotenv_1 = __importDefault(require("dotenv"));
 const ws_1 = require("ws");
 const watcher_1 = require("./watcher");
 const agyRunner_1 = require("./agyRunner");
+const parser_1 = require("./parser");
 // Cargar variables de entorno desde la raíz del monorepo o directorio actual
 dotenv_1.default.config({ path: path_1.default.resolve(__dirname, '../../.env') });
 dotenv_1.default.config();
@@ -22,6 +23,7 @@ const MAX_DM_HISTORY = 200;
 const MAX_DM_SUGGESTIONS = 50;
 let dmHistory = [];
 let dmSuggestions = [];
+let allowPlayerLevelUp = false;
 function nowTimeLabel() {
     return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
@@ -108,6 +110,34 @@ app.get('/api/vault', (req, res) => {
         broadcastVaultState(state, 'campaign-switch', `Campañas/${state.activeCampaign}`);
     }
     res.json(state);
+});
+/**
+ * Sirve retratos de personajes desde `Campañas/[campaña]/Personajes/`
+ */
+app.get('/api/portraits', (req, res) => {
+    const campaign = typeof req.query.campaign === 'string' && req.query.campaign.trim()
+        ? req.query.campaign.trim()
+        : vaultWatcher.getActiveCampaign();
+    const relFile = typeof req.query.file === 'string' ? req.query.file.trim() : '';
+    if (!relFile || relFile.includes('..')) {
+        res.status(400).json({ error: 'Parámetro de archivo inválido.' });
+        return;
+    }
+    const ext = path_1.default.extname(relFile).toLowerCase();
+    if (!['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext)) {
+        res.status(400).json({ error: 'Formato de imagen no soportado.' });
+        return;
+    }
+    const { dirPath: campaignsDir } = (0, parser_1.resolveCampaignsDir)(VAULT_PATH);
+    const charsDir = campaign
+        ? path_1.default.resolve(campaignsDir, campaign, 'Personajes')
+        : path_1.default.resolve(VAULT_PATH, 'Personajes');
+    const fullPath = path_1.default.resolve(charsDir, relFile);
+    if (!fullPath.startsWith(charsDir) || !fs_1.default.existsSync(fullPath)) {
+        res.status(404).json({ error: 'Retrato no encontrado.' });
+        return;
+    }
+    res.sendFile(fullPath);
 });
 /**
  * Fuerza una recarga manual del estado de la bóveda
@@ -237,7 +267,63 @@ app.get('/api/dm/status', (_req, res) => {
         ...agyRunner.getStatus(),
         messages: dmHistory,
         suggestions: dmSuggestions,
+        allowPlayerLevelUp,
     });
+});
+/**
+ * Permite al DM habilitar o deshabilitar la subida de nivel para los jugadores
+ */
+app.post('/api/dm/level-up-permission', requireDmPin, (req, res) => {
+    const { allowed } = req.body;
+    allowPlayerLevelUp = typeof allowed === 'boolean' ? allowed : !allowPlayerLevelUp;
+    broadcastDmControl({ type: 'dm-levelup-permission', allowed: allowPlayerLevelUp });
+    res.json({ ok: true, allowPlayerLevelUp });
+});
+/**
+ * Permite a un jugador ejecutar la subida de nivel cuando el DM la ha habilitado
+ */
+app.post('/api/dm/player-level-up', (req, res) => {
+    if (!allowPlayerLevelUp && !isAuthorizedDm(req)) {
+        res.status(403).json({
+            error: 'El DM aún no ha habilitado la subida de nivel para los jugadores.',
+        });
+        return;
+    }
+    const { prompt, characterName, targetLevel, campaign } = req.body;
+    if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
+        res.status(400).json({ error: 'Los datos de subida de nivel son obligatorios.' });
+        return;
+    }
+    if (agyRunner.getStatus().isProcessing) {
+        res.status(409).json({
+            error: 'El Dungeon Master está procesando otra acción. Intenta en unos segundos.',
+        });
+        return;
+    }
+    const activeCampaign = (typeof campaign === 'string' && campaign.trim()) ||
+        vaultWatcher.getActiveCampaign();
+    const label = typeof characterName === 'string' && characterName.trim()
+        ? `⬆️ Subida de Nivel (${characterName.trim()}${typeof targetLevel === 'number' ? ` → Nivel ${targetLevel}` : ''})`
+        : '⬆️ Subida de Nivel de Jugador';
+    const userMsg = {
+        id: `player-${Date.now()}`,
+        role: 'player',
+        content: label,
+        timestamp: nowTimeLabel(),
+    };
+    pushDmHistory(userMsg);
+    broadcastDmControl({ type: 'dm-user-message', message: userMsg });
+    agyRunner
+        .runPrompt(prompt.trim(), { newSession: false, activeCampaign }, (evt) => {
+        broadcastDmEvent(evt);
+    })
+        .catch((err) => {
+        broadcastDmEvent({
+            type: 'dm-error',
+            message: err instanceof Error ? err.message : 'Error al procesar subida de nivel.',
+        });
+    });
+    res.status(202).json({ ok: true, status: 'started' });
 });
 /**
  * Permite a cualquier jugador (sin PIN de DM) enviar una sugerencia de acción a la cola del DM

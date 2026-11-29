@@ -7,6 +7,7 @@ import dotenv from 'dotenv';
 import { WebSocketServer, WebSocket } from 'ws';
 import { VaultWatcher } from './watcher';
 import { AgyRunner, DmStreamEvent } from './agyRunner';
+import { resolveCampaignsDir } from './parser';
 
 // Cargar variables de entorno desde la raíz del monorepo o directorio actual
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
@@ -34,6 +35,7 @@ const MAX_DM_HISTORY = 200;
 const MAX_DM_SUGGESTIONS = 50;
 let dmHistory: StoredDmMessage[] = [];
 let dmSuggestions: StoredDmSuggestion[] = [];
+let allowPlayerLevelUp = false;
 
 function nowTimeLabel(): string {
   return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -137,6 +139,42 @@ app.get('/api/vault', (req: Request, res: Response) => {
 });
 
 /**
+ * Sirve retratos de personajes desde `Campañas/[campaña]/Personajes/`
+ */
+app.get('/api/portraits', (req: Request, res: Response) => {
+  const campaign =
+    typeof req.query.campaign === 'string' && req.query.campaign.trim()
+      ? req.query.campaign.trim()
+      : vaultWatcher.getActiveCampaign();
+  const relFile =
+    typeof req.query.file === 'string' ? req.query.file.trim() : '';
+
+  if (!relFile || relFile.includes('..')) {
+    res.status(400).json({ error: 'Parámetro de archivo inválido.' });
+    return;
+  }
+
+  const ext = path.extname(relFile).toLowerCase();
+  if (!['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext)) {
+    res.status(400).json({ error: 'Formato de imagen no soportado.' });
+    return;
+  }
+
+  const { dirPath: campaignsDir } = resolveCampaignsDir(VAULT_PATH);
+  const charsDir = campaign
+    ? path.resolve(campaignsDir, campaign, 'Personajes')
+    : path.resolve(VAULT_PATH, 'Personajes');
+  const fullPath = path.resolve(charsDir, relFile);
+
+  if (!fullPath.startsWith(charsDir) || !fs.existsSync(fullPath)) {
+    res.status(404).json({ error: 'Retrato no encontrado.' });
+    return;
+  }
+
+  res.sendFile(fullPath);
+});
+
+/**
  * Fuerza una recarga manual del estado de la bóveda
  */
 app.post('/api/refresh', (req: Request, res: Response) => {
@@ -227,7 +265,8 @@ type DmBroadcastPayload =
   | { type: 'dm-reset' }
   | { type: 'dm-suggestion-add'; suggestion: StoredDmSuggestion }
   | { type: 'dm-suggestion-remove'; id: string }
-  | { type: 'dm-suggestion-clear' };
+  | { type: 'dm-suggestion-clear' }
+  | { type: 'dm-levelup-permission'; allowed: boolean };
 
 function broadcastDmControl(evt: DmBroadcastPayload): void {
   const sseData = JSON.stringify(evt);
@@ -294,7 +333,82 @@ app.get('/api/dm/status', (_req: Request, res: Response) => {
     ...agyRunner.getStatus(),
     messages: dmHistory,
     suggestions: dmSuggestions,
+    allowPlayerLevelUp,
   });
+});
+
+/**
+ * Permite al DM habilitar o deshabilitar la subida de nivel para los jugadores
+ */
+app.post('/api/dm/level-up-permission', requireDmPin, (req: Request, res: Response) => {
+  const { allowed } = req.body as { allowed?: boolean };
+  allowPlayerLevelUp = typeof allowed === 'boolean' ? allowed : !allowPlayerLevelUp;
+  broadcastDmControl({ type: 'dm-levelup-permission', allowed: allowPlayerLevelUp });
+  res.json({ ok: true, allowPlayerLevelUp });
+});
+
+/**
+ * Permite a un jugador ejecutar la subida de nivel cuando el DM la ha habilitado
+ */
+app.post('/api/dm/player-level-up', (req: Request, res: Response) => {
+  if (!allowPlayerLevelUp && !isAuthorizedDm(req)) {
+    res.status(403).json({
+      error: 'El DM aún no ha habilitado la subida de nivel para los jugadores.',
+    });
+    return;
+  }
+
+  const { prompt, characterName, targetLevel, campaign } = req.body as {
+    prompt?: string;
+    characterName?: string;
+    targetLevel?: number;
+    campaign?: string;
+  };
+
+  if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
+    res.status(400).json({ error: 'Los datos de subida de nivel son obligatorios.' });
+    return;
+  }
+
+  if (agyRunner.getStatus().isProcessing) {
+    res.status(409).json({
+      error: 'El Dungeon Master está procesando otra acción. Intenta en unos segundos.',
+    });
+    return;
+  }
+
+  const activeCampaign =
+    (typeof campaign === 'string' && campaign.trim()) ||
+    vaultWatcher.getActiveCampaign();
+
+  const label =
+    typeof characterName === 'string' && characterName.trim()
+      ? `⬆️ Subida de Nivel (${characterName.trim()}${
+          typeof targetLevel === 'number' ? ` → Nivel ${targetLevel}` : ''
+        })`
+      : '⬆️ Subida de Nivel de Jugador';
+
+  const userMsg: StoredDmMessage = {
+    id: `player-${Date.now()}`,
+    role: 'player',
+    content: label,
+    timestamp: nowTimeLabel(),
+  };
+  pushDmHistory(userMsg);
+  broadcastDmControl({ type: 'dm-user-message', message: userMsg });
+
+  agyRunner
+    .runPrompt(prompt.trim(), { newSession: false, activeCampaign }, (evt) => {
+      broadcastDmEvent(evt);
+    })
+    .catch((err) => {
+      broadcastDmEvent({
+        type: 'dm-error',
+        message: err instanceof Error ? err.message : 'Error al procesar subida de nivel.',
+      });
+    });
+
+  res.status(202).json({ ok: true, status: 'started' });
 });
 
 /**
