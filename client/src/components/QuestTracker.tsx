@@ -11,12 +11,18 @@ import {
 } from 'lucide-react';
 import { QuestItem, RulesReference, VaultEntity } from '../types';
 import { WikiText } from './WikiText';
+import { ProgressClock, ProgressClocksPanel } from './ProgressClocksPanel';
 
 interface QuestTrackerProps {
   quests: QuestItem[];
   rules: RulesReference | null;
   entities: Record<string, VaultEntity>;
   onSelectEntity: (entityName: string) => void;
+  clocks?: ProgressClock[];
+  isDmUnlocked?: boolean;
+  dmPin?: string;
+  onClocksChanged?: (next: ProgressClock[]) => void;
+  onSendPrompt?: (prompt: string, newSession?: boolean) => Promise<void> | void;
 }
 
 export const QuestTracker: React.FC<QuestTrackerProps> = ({
@@ -24,6 +30,11 @@ export const QuestTracker: React.FC<QuestTrackerProps> = ({
   rules,
   entities,
   onSelectEntity,
+  clocks = [],
+  isDmUnlocked = false,
+  dmPin = '',
+  onClocksChanged,
+  onSendPrompt,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [rulesExpanded, setRulesExpanded] = useState(true);
@@ -64,6 +75,15 @@ export const QuestTracker: React.FC<QuestTrackerProps> = ({
 
   return (
     <div className="flex flex-col gap-4">
+      {/* Relojes de Progreso (Clocks) integrados con Tramas y Misiones */}
+      <ProgressClocksPanel
+        clocks={clocks}
+        isDmUnlocked={isDmUnlocked}
+        dmPin={dmPin}
+        onClocksChanged={onClocksChanged}
+        onSendPrompt={onSendPrompt}
+      />
+
       {/* Panel de Tramas Activas */}
       <section className="rounded-xl leather-panel overflow-hidden">
         <button

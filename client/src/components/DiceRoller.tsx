@@ -106,6 +106,19 @@ export const DiceRoller: React.FC<DiceRollerProps> = ({ onSendToDm }) => {
     };
 
     setHistory((prev) => [result, ...prev].slice(0, 8));
+
+    if (die === 20 && keptRolls.length === 1) {
+      fetch('/api/rolls/record-stat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chosenDie: keptRolls[0],
+          total,
+          method: 'digital',
+          skillOrAbility: `Bandeja 1d20 (${effectiveMode})`,
+        }),
+      }).catch(() => {});
+    }
   };
 
   const latest = history[0] || null;

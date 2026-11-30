@@ -10,6 +10,8 @@ exports.toggleConditionInFile = toggleConditionInFile;
 exports.setSpellSlotExpendedInFile = setSpellSlotExpendedInFile;
 exports.applyShortRestToCharacterFile = applyShortRestToCharacterFile;
 exports.applyLongRestToCharacterFile = applyLongRestToCharacterFile;
+exports.appendSessionLiveLogEntry = appendSessionLiveLogEntry;
+exports.resolveSkillOrAbilityModifier = resolveSkillOrAbilityModifier;
 const fs_1 = __importDefault(require("fs"));
 function setFrontmatterScalar(raw, key, value) {
     const fmMatch = raw.match(/^(---\r?\n)([\s\S]*?)(\r?\n---)/);
@@ -197,4 +199,154 @@ function applyLongRestToCharacterFile(char) {
     }
     updated = lines.join('\n');
     fs_1.default.writeFileSync(char.filePath, updated, 'utf-8');
+}
+/**
+ * Añade una entrada al bloque `## 📜 Registro en Vivo` de la sesión activa en Obsidian
+ */
+function appendSessionLiveLogEntry(session, tagLabel, text) {
+    if (!session || !session.filePath || !fs_1.default.existsSync(session.filePath)) {
+        return false;
+    }
+    const cleanText = text.trim();
+    if (!cleanText)
+        return false;
+    const raw = fs_1.default.readFileSync(session.filePath, 'utf-8');
+    const lines = raw.split(/\r?\n/);
+    const feedIdx = lines.findIndex((l) => /^##\s+(?:📜\s+)?Registro en Vivo\b/i.test(l.trim()));
+    const bulletLine = `- **[${tagLabel}]**: ${cleanText}`;
+    if (feedIdx !== -1) {
+        let sectionEnd = feedIdx + 1;
+        while (sectionEnd < lines.length) {
+            const t = lines[sectionEnd].trim();
+            if (/^##\s+/.test(t) || t === '---')
+                break;
+            sectionEnd++;
+        }
+        let lastBulletIdx = feedIdx;
+        for (let i = feedIdx + 1; i < sectionEnd; i++) {
+            if (/^\s*[-*]\s+/.test(lines[i])) {
+                lastBulletIdx = i;
+            }
+        }
+        lines.splice(lastBulletIdx + 1, 0, bulletLine);
+        fs_1.default.writeFileSync(session.filePath, lines.join('\n'), 'utf-8');
+        return true;
+    }
+    const appended = `${raw.trimEnd()}\n\n## 📜 Registro en Vivo\n${bulletLine}\n`;
+    fs_1.default.writeFileSync(session.filePath, appended, 'utf-8');
+    return true;
+}
+function normalizeToken(s) {
+    return s
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+}
+/**
+ * Calcula el modificador de una habilidad, salvación, ataque o característica a partir de la ficha del PJ
+ */
+function resolveSkillOrAbilityModifier(char, skillOrAbility) {
+    const norm = normalizeToken(skillOrAbility);
+    if (!norm)
+        return 0;
+    // 1. Si es salvación explícita ("Salvación de Destreza", "Salv. CON", etc.)
+    if (norm.includes('salvacion') || norm.includes('salv.')) {
+        for (const st of char.savingThrows) {
+            const stNorm = normalizeToken(st);
+            const numMatch = st.match(/([+-]\s*\d+)/);
+            if (!numMatch)
+                continue;
+            const val = parseInt(numMatch[1].replace(/\s+/g, ''), 10);
+            if ((norm.includes('fuerza') && (stNorm.includes('fuerza') || stNorm.includes('str') || stNorm.includes('fue'))) ||
+                (norm.includes('destreza') && (stNorm.includes('destreza') || stNorm.includes('dex') || stNorm.includes('des'))) ||
+                (norm.includes('constitucion') && (stNorm.includes('constitucion') || stNorm.includes('con'))) ||
+                (norm.includes('inteligencia') && (stNorm.includes('inteligencia') || stNorm.includes('int'))) ||
+                (norm.includes('sabiduria') && (stNorm.includes('sabiduria') || stNorm.includes('wis') || stNorm.includes('sab'))) ||
+                (norm.includes('carisma') && (stNorm.includes('carisma') || stNorm.includes('cha') || stNorm.includes('car')))) {
+                return val;
+            }
+        }
+    }
+    // 2. Buscar coincidencia en la lista de habilidades de la ficha (ej. "Percepción +5", "Sigilo +4")
+    for (const sk of char.skills) {
+        const skNorm = normalizeToken(sk);
+        const labelPart = skNorm.split(/[+-]/)[0].trim();
+        if (labelPart &&
+            (norm.includes(labelPart) || labelPart.includes(norm))) {
+            const numMatch = sk.match(/([+-]\s*\d+)/);
+            if (numMatch) {
+                return parseInt(numMatch[1].replace(/\s+/g, ''), 10);
+            }
+        }
+    }
+    // 3. Buscar coincidencia en ataques (ej. "Ataque con Bastón", "Rayo de escarcha")
+    if (norm.includes('ataque') || norm.includes('impactar')) {
+        for (const atk of char.attacks) {
+            const atkNorm = normalizeToken(atk);
+            const numMatch = atk.match(/([+-]\s*\d+)\s*(?:a\s+impactar|para\s+impactar|ataque)?/i);
+            if (numMatch) {
+                const atkName = atkNorm.split(':')[0].trim();
+                if (atkName && norm.includes(atkName)) {
+                    return parseInt(numMatch[1].replace(/\s+/g, ''), 10);
+                }
+            }
+        }
+        if (char.spellcasting?.attackBonus) {
+            const spMatch = char.spellcasting.attackBonus.match(/([+-]?\d+)/);
+            if (spMatch && (norm.includes('conjuro') || norm.includes('hechizo'))) {
+                return parseInt(spMatch[1], 10);
+            }
+        }
+    }
+    // 4. Mapeo estándar D&D 5e de habilidades y características a los 6 atributos base
+    if (norm.includes('fuerza') ||
+        norm === 'str' ||
+        norm === 'fue' ||
+        norm.includes('atletismo')) {
+        return char.attributes.STR.modifier;
+    }
+    if (norm.includes('destreza') ||
+        norm === 'dex' ||
+        norm === 'des' ||
+        norm.includes('acrobacias') ||
+        norm.includes('sigilo') ||
+        norm.includes('juego de manos') ||
+        norm.includes('iniciativa')) {
+        return char.attributes.DEX.modifier;
+    }
+    if (norm.includes('constitucion') ||
+        norm === 'con' ||
+        norm.includes('concentracion')) {
+        return char.attributes.CON.modifier;
+    }
+    if (norm.includes('inteligencia') ||
+        norm === 'int' ||
+        norm.includes('arcanos') ||
+        norm.includes('historia') ||
+        norm.includes('investigacion') ||
+        norm.includes('naturaleza') ||
+        norm.includes('religion')) {
+        return char.attributes.INT.modifier;
+    }
+    if (norm.includes('sabiduria') ||
+        norm === 'wis' ||
+        norm === 'sab' ||
+        norm.includes('percepcion') ||
+        norm.includes('perspicacia') ||
+        norm.includes('medicina') ||
+        norm.includes('supervivencia') ||
+        norm.includes('trato con animales')) {
+        return char.attributes.WIS.modifier;
+    }
+    if (norm.includes('carisma') ||
+        norm === 'cha' ||
+        norm === 'car' ||
+        norm.includes('engano') ||
+        norm.includes('intimidacion') ||
+        norm.includes('interpretacion') ||
+        norm.includes('persuasion')) {
+        return char.attributes.CHA.modifier;
+    }
+    return 0;
 }

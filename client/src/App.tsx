@@ -32,11 +32,24 @@ import {
   DmChatMessage,
   DmActionSuggestion,
   DmChatSharedProps,
+  DmContextStats,
 } from './components/DmChatPanel';
 import { DiceRoller } from './components/DiceRoller';
 import { PartyPoll, PartyPollWidget } from './components/PartyPollWidget';
+import { DmRollRequest, RollRequestWidget } from './components/RollRequestWidget';
+import {
+  SpotlightCharacterStat,
+  SpotlightMeter,
+} from './components/SpotlightMeter';
+import { ProgressClock } from './components/ProgressClocksPanel';
+import { CampaignEpicStats, EpicStatsPanel } from './components/EpicStatsPanel';
+import { CampaignRecapData } from './components/PreviouslyOnBanner';
+import { PlayerPrivateNotes } from './components/PlayerPrivateNotes';
+import { LocalRandomTables } from './components/LocalRandomTables';
+import { TacticalMapState } from './components/TacticalMap';
 
 const DM_PIN_STORAGE_KEY = 'dnd_hud_dm_pin';
+const MY_CHAR_STORAGE_KEY = 'dnd_hud_my_character_id';
 type DashboardTab = 'overview' | 'characters' | 'log' | 'quests' | 'dm-chat';
 
 export const App: React.FC = () => {
@@ -64,6 +77,33 @@ export const App: React.FC = () => {
   const [dmRehydrateContext, setDmRehydrateContext] = useState<boolean>(false);
   const [allowPlayerLevelUp, setAllowPlayerLevelUp] = useState<boolean>(false);
   const [activePoll, setActivePoll] = useState<PartyPoll | null>(null);
+  const [rollRequests, setRollRequests] = useState<DmRollRequest[]>([]);
+  const [spotlight, setSpotlight] = useState<SpotlightCharacterStat[]>([]);
+  const [clocks, setClocks] = useState<ProgressClock[]>([]);
+  const [epicStats, setEpicStats] = useState<CampaignEpicStats>({
+    playerStats: {},
+    hallOfFame: [],
+  });
+  const [recap, setRecap] = useState<CampaignRecapData | null>(null);
+  const [tacticalMap, setTacticalMap] = useState<TacticalMapState | null>(null);
+  const [contextStats, setContextStats] = useState<DmContextStats | null>(null);
+  const [myCharId, setMyCharId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(MY_CHAR_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const handleSelectMyCharId = useCallback((nextId: string) => {
+    setMyCharId(nextId);
+    try {
+      if (nextId) localStorage.setItem(MY_CHAR_STORAGE_KEY, nextId);
+      else localStorage.removeItem(MY_CHAR_STORAGE_KEY);
+    } catch {
+      // Ignorar
+    }
+  }, []);
   const [concentrationAlert, setConcentrationAlert] = useState<{
     characterId: string;
     characterName: string;
@@ -171,6 +211,25 @@ export const App: React.FC = () => {
           }
           setAllowPlayerLevelUp(Boolean(st.allowPlayerLevelUp));
           setActivePoll(st.activePoll ?? null);
+          if (Array.isArray(st.rollRequests)) {
+            setRollRequests(st.rollRequests);
+          }
+          if (Array.isArray(st.spotlight)) {
+            setSpotlight(st.spotlight);
+          }
+          if (Array.isArray(st.clocks)) {
+            setClocks(st.clocks);
+          }
+          if (st.epicStats && typeof st.epicStats === 'object') {
+            setEpicStats(st.epicStats);
+          }
+          setRecap(st.recap ?? null);
+          if (st.tacticalMap && typeof st.tacticalMap === 'object') {
+            setTacticalMap(st.tacticalMap);
+          }
+          if (st.contextStats && typeof st.contextStats === 'object') {
+            setContextStats(st.contextStats);
+          }
         }
       })
       .catch(() => {});
@@ -225,6 +284,20 @@ export const App: React.FC = () => {
           setAllowPlayerLevelUp(Boolean(evt.allowed));
         } else if (evt.type === 'dm-poll-update') {
           setActivePoll(evt.poll ?? null);
+        } else if (evt.type === 'dm-roll-requests-update' && Array.isArray(evt.rollRequests)) {
+          setRollRequests(evt.rollRequests);
+        } else if (evt.type === 'dm-spotlight-update' && Array.isArray(evt.spotlight)) {
+          setSpotlight(evt.spotlight);
+        } else if (evt.type === 'dm-clocks-update' && Array.isArray(evt.clocks)) {
+          setClocks(evt.clocks);
+        } else if (evt.type === 'dm-epic-stats-update' && evt.epicStats) {
+          setEpicStats(evt.epicStats);
+        } else if (evt.type === 'dm-recap-update') {
+          setRecap(evt.recap ?? null);
+        } else if (evt.type === 'dm-tactical-map-update' && evt.tacticalMap) {
+          setTacticalMap(evt.tacticalMap);
+        } else if (evt.type === 'dm-context-stats' && evt.contextStats) {
+          setContextStats(evt.contextStats);
         } else if (evt.type === 'dm-concentration-alert') {
           setConcentrationAlert({
             characterId: evt.characterId,
@@ -696,6 +769,8 @@ export const App: React.FC = () => {
       conversationId: dmConversationId,
       activeCampaign: vault?.activeCampaign,
       isDmUnlocked,
+      conditionsMap: vault?.rules?.conditionsMap || {},
+      contextStats,
       onRequestUnlockDm: handleRequestUnlockDm,
       onSendPrompt: handleSendDmPrompt,
       onSendSuggestion: handleSendSuggestion,
@@ -712,7 +787,9 @@ export const App: React.FC = () => {
       dmToolLabel,
       dmConversationId,
       vault?.activeCampaign,
+      vault?.rules?.conditionsMap,
       isDmUnlocked,
+      contextStats,
       handleRequestUnlockDm,
       handleSendDmPrompt,
       handleSendSuggestion,
@@ -1016,6 +1093,17 @@ export const App: React.FC = () => {
         }
       />
 
+      {/* Peticiones de Tirada desde el DM IA (con modo Digital HUD o Dados físicos Manuales) */}
+      <RollRequestWidget
+        rollRequests={rollRequests}
+        characters={vault.characters}
+        myCharId={myCharId}
+        onSelectMyCharId={handleSelectMyCharId}
+        isDmUnlocked={isDmUnlocked}
+        dmPin={dmPin}
+        onRequestsChanged={setRollRequests}
+      />
+
       {/* Alerta de Concentración en Vivo */}
       {concentrationAlert && (
         <section className="w-full px-4 lg:px-8 pt-3">
@@ -1115,6 +1203,35 @@ export const App: React.FC = () => {
                 allowPlayerLevelUp={allowPlayerLevelUp}
                 onToggleAllowLevelUp={handleToggleAllowLevelUp}
                 onSubmitLevelUp={handleSubmitLevelUp}
+                myCharId={myCharId}
+                onMyCharIdChange={handleSelectMyCharId}
+              />
+
+              {/* Medidor de Equilibrio de Protagonismo y Reconocimientos («Bravo») */}
+              <SpotlightMeter
+                spotlight={spotlight}
+                characters={vault.characters}
+                myCharId={myCharId}
+                isDmUnlocked={isDmUnlocked}
+                dmPin={dmPin}
+                onSendPrompt={isDmUnlocked ? handleSendDmPrompt : undefined}
+                onSpotlightUpdated={setSpotlight}
+              />
+
+              {/* Estadísticas de Tiradas y Salón de la Fama */}
+              <EpicStatsPanel
+                epicStats={epicStats}
+                characters={vault.characters}
+                isDmUnlocked={isDmUnlocked}
+                dmPin={dmPin}
+                onStatsUpdated={setEpicStats}
+              />
+
+              {/* Bloc de Notas Privado por Jugador */}
+              <PlayerPrivateNotes
+                activeCampaign={vault.activeCampaign}
+                characters={vault.characters}
+                myCharId={myCharId}
               />
 
               {/* Tarjeta de Entidades del Mundo Indexadas en Pergamino */}
@@ -1155,19 +1272,33 @@ export const App: React.FC = () => {
                 mapa={vault.mapa || { nodos: [], aristas: [] }}
                 onSelectEntity={(name) => setSelectedEntity(name)}
                 dmChat={dmChatShared}
+                recap={recap}
+                dmPin={dmPin}
+                onRecapUpdated={setRecap}
+                tacticalMap={tacticalMap}
+                onTacticalMapUpdated={setTacticalMap}
               />
             </div>
 
-            {/* Columna Derecha: Bandeja de Dados, QuestTracker y Motor de Reglas 5e (3 cols) */}
+            {/* Columna Derecha: Bandeja de Dados, Tablas Aleatorias, QuestTracker y Motor de Reglas 5e (3 cols) */}
             <div className="lg:col-span-3 space-y-4">
               <DiceRoller
                 onSendToDm={isDmUnlocked ? handleSendRollToDm : undefined}
+              />
+              <LocalRandomTables
+                isDmUnlocked={isDmUnlocked}
+                onSendPrompt={isDmUnlocked ? handleSendDmPrompt : undefined}
               />
               <QuestTracker
                 quests={vault.quests}
                 rules={vault.rules}
                 entities={vault.entities}
                 onSelectEntity={(name) => setSelectedEntity(name)}
+                clocks={clocks}
+                isDmUnlocked={isDmUnlocked}
+                dmPin={dmPin}
+                onClocksChanged={setClocks}
+                onSendPrompt={isDmUnlocked ? handleSendDmPrompt : undefined}
               />
             </div>
           </div>
@@ -1200,18 +1331,35 @@ export const App: React.FC = () => {
                 mapa={vault.mapa || { nodos: [], aristas: [] }}
                 onSelectEntity={(name) => setSelectedEntity(name)}
                 dmChat={dmChatShared}
+                recap={recap}
+                dmPin={dmPin}
+                onRecapUpdated={setRecap}
+                tacticalMap={tacticalMap}
+                onTacticalMapUpdated={setTacticalMap}
               />
             </div>
             <div className="lg:col-span-3 space-y-4">
-              <section className="rounded-xl border border-slate-800/90 bg-slate-900/75 p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
+              <PlayerPrivateNotes
+                activeCampaign={vault.activeCampaign}
+                characters={vault.characters}
+                myCharId={myCharId}
+              />
+              <EpicStatsPanel
+                epicStats={epicStats}
+                characters={vault.characters}
+                isDmUnlocked={isDmUnlocked}
+                dmPin={dmPin}
+                onStatsUpdated={setEpicStats}
+              />
+              <section className="rounded-xl parchment-panel p-4 space-y-2.5">
+                <div className="flex items-center justify-between border-b border-[#b89154]/60 pb-2">
                   <div className="flex items-center gap-2">
-                    <Map className="w-4 h-4 text-amber-400" />
-                    <h2 className="font-display text-xs uppercase tracking-wider font-bold text-amber-300/90">
+                    <Map className="w-4 h-4 text-[#7a1e1e]" />
+                    <h2 className="font-display text-xs uppercase tracking-wider font-extrabold text-[#3d1611]">
                       Atlas del Mundo
                     </h2>
                   </div>
-                  <span className="font-mono text-[11px] text-slate-400">Mundo/**</span>
+                  <span className="font-mono text-[11px] text-[#5c412b]">Mundo/**</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {vault.entityList
@@ -1221,7 +1369,7 @@ export const App: React.FC = () => {
                         key={ent.id}
                         type="button"
                         onClick={() => setSelectedEntity(ent.name)}
-                        className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-950/80 hover:bg-amber-500/20 text-slate-200 hover:text-amber-300 border border-slate-800 hover:border-amber-500/40 transition-all"
+                        className="px-2.5 py-1 rounded-lg text-xs font-bold parchment-card text-[#2b1e14] hover:border-[#7a1e1e] hover:text-[#7a1e1e] transition-all"
                       >
                         {ent.name}
                       </button>
@@ -1240,18 +1388,27 @@ export const App: React.FC = () => {
                 rules={vault.rules}
                 entities={vault.entities}
                 onSelectEntity={(name) => setSelectedEntity(name)}
+                clocks={clocks}
+                isDmUnlocked={isDmUnlocked}
+                dmPin={dmPin}
+                onClocksChanged={setClocks}
+                onSendPrompt={isDmUnlocked ? handleSendDmPrompt : undefined}
               />
             </div>
             <div className="lg:col-span-3 space-y-4">
-              <section className="rounded-xl border border-slate-800/90 bg-slate-900/75 p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
+              <LocalRandomTables
+                isDmUnlocked={isDmUnlocked}
+                onSendPrompt={isDmUnlocked ? handleSendDmPrompt : undefined}
+              />
+              <section className="rounded-xl parchment-panel p-4 space-y-2.5">
+                <div className="flex items-center justify-between border-b border-[#b89154]/60 pb-2">
                   <div className="flex items-center gap-2">
-                    <Map className="w-4 h-4 text-amber-400" />
-                    <h2 className="font-display text-xs uppercase tracking-wider font-bold text-amber-300/90">
+                    <Map className="w-4 h-4 text-[#7a1e1e]" />
+                    <h2 className="font-display text-xs uppercase tracking-wider font-extrabold text-[#3d1611]">
                       Atlas del Mundo
                     </h2>
                   </div>
-                  <span className="font-mono text-[11px] text-slate-400">Mundo/**</span>
+                  <span className="font-mono text-[11px] text-[#5c412b]">Mundo/**</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {vault.entityList
@@ -1261,7 +1418,7 @@ export const App: React.FC = () => {
                         key={ent.id}
                         type="button"
                         onClick={() => setSelectedEntity(ent.name)}
-                        className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-950/80 hover:bg-amber-500/20 text-slate-200 hover:text-amber-300 border border-slate-800 hover:border-amber-500/40 transition-all"
+                        className="px-2.5 py-1 rounded-lg text-xs font-bold parchment-card text-[#2b1e14] hover:border-[#7a1e1e] hover:text-[#7a1e1e] transition-all"
                       >
                         {ent.name}
                       </button>
@@ -1273,11 +1430,14 @@ export const App: React.FC = () => {
         )}
 
         {dashboardTab === 'dm-chat' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-9">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch lg:h-[calc(100vh-165px)] lg:min-h-[540px]">
+            {/* Contenedor 1: Chat DM independiente */}
+            <div className="lg:col-span-8 xl:col-span-9 h-full min-h-0 flex flex-col">
               <DmChatView {...dmChatShared} fullScreen />
             </div>
-            <div className="lg:col-span-3 space-y-4">
+
+            {/* Contenedor 2: Dados, Personajes y Equilibrio con scroll independiente */}
+            <aside className="lg:col-span-4 xl:col-span-3 lg:h-full lg:overflow-y-auto lg:pr-1.5 space-y-4 min-h-0">
               <DiceRoller
                 onSendToDm={isDmUnlocked ? handleSendRollToDm : undefined}
               />
@@ -1292,8 +1452,21 @@ export const App: React.FC = () => {
                 allowPlayerLevelUp={allowPlayerLevelUp}
                 onToggleAllowLevelUp={handleToggleAllowLevelUp}
                 onSubmitLevelUp={handleSubmitLevelUp}
+                myCharId={myCharId}
+                onMyCharIdChange={handleSelectMyCharId}
               />
-            </div>
+
+              {/* Medidor de Equilibrio de Protagonismo y Reconocimientos («Bravo») */}
+              <SpotlightMeter
+                spotlight={spotlight}
+                characters={vault.characters}
+                myCharId={myCharId}
+                isDmUnlocked={isDmUnlocked}
+                dmPin={dmPin}
+                onSendPrompt={isDmUnlocked ? handleSendDmPrompt : undefined}
+                onSpotlightUpdated={setSpotlight}
+              />
+            </aside>
           </div>
         )}
       </main>

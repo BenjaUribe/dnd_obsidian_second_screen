@@ -20,6 +20,7 @@ import {
   Map,
   MessageSquare,
   HandCoins,
+  Grid3X3,
 } from 'lucide-react';
 import {
   CharacterSheet,
@@ -32,6 +33,8 @@ import {
 import { WikiText } from './WikiText';
 import { WorldMap } from './WorldMap';
 import { DmChatSharedProps, DmChatView } from './DmChatPanel';
+import { CampaignRecapData, PreviouslyOnBanner } from './PreviouslyOnBanner';
+import { TacticalMap, TacticalMapState } from './TacticalMap';
 
 interface SessionFeedProps {
   session: SessionLog | null;
@@ -41,9 +44,14 @@ interface SessionFeedProps {
   mapa: WorldMapGraph;
   onSelectEntity: (entityName: string) => void;
   dmChat: DmChatSharedProps;
+  recap?: CampaignRecapData | null;
+  dmPin?: string;
+  onRecapUpdated?: (next: CampaignRecapData) => void;
+  tacticalMap?: TacticalMapState | null;
+  onTacticalMapUpdated?: (next: TacticalMapState) => void;
 }
 
-type SessionTab = 'feed' | 'discoveries' | 'map' | 'dm-chat';
+type SessionTab = 'feed' | 'discoveries' | 'map' | 'tactical' | 'dm-chat';
 
 export const SessionFeed: React.FC<SessionFeedProps> = ({
   session,
@@ -53,6 +61,11 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
   mapa,
   onSelectEntity,
   dmChat,
+  recap = null,
+  dmPin = '',
+  onRecapUpdated,
+  tacticalMap = null,
+  onTacticalMapUpdated,
 }) => {
   const [lootBusy, setLootBusy] = useState(false);
   const [claimTargetId, setClaimTargetId] = useState<string>('');
@@ -323,6 +336,17 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
         </div>
       </div>
 
+      {/* Tarjeta de Apertura «Previamente en…» Automática */}
+      <PreviouslyOnBanner
+        recap={recap}
+        entities={entities}
+        onSelectEntity={onSelectEntity}
+        isDmUnlocked={dmChat.isDmUnlocked}
+        dmPin={dmPin}
+        onSendPrompt={dmChat.isDmUnlocked ? dmChat.onSendPrompt : undefined}
+        onRecapUpdated={onRecapUpdated}
+      />
+
       {/* Pestañas: Registro en Vivo vs Pistas y Botín */}
       <div className="px-4 py-2.5 bg-[#231710] border-b border-[#8c6223]/60 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center flex-wrap gap-2">
@@ -371,6 +395,20 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
             <span className="font-mono text-xs px-1.5 py-0.2 rounded-full bg-black/25">
               {mapa?.nodos?.length ?? 0}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('tactical')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              activeTab === 'tactical' ? 'brass-btn font-bold' : 'brass-btn-dark'
+            }`}
+          >
+            <Grid3X3 className="w-3.5 h-3.5" />
+            <span>Mapa Táctico</span>
+            {tacticalMap?.enabled && (
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            )}
           </button>
 
           <button
@@ -459,9 +497,9 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
             className="overflow-y-auto p-4 space-y-3.5 max-h-[calc(100vh-290px)]"
           >
             {filteredEntries.length === 0 ? (
-              <div className="text-center py-12 text-slate-300 text-sm">
+              <div className="text-center py-12 text-[#4a3525] text-sm font-medium">
                 No hay entradas registradas bajo el filtro{' '}
-                <strong className="text-amber-300">{filterCategory}</strong> en esta sesión.
+                <strong className="text-[#7a1e1e]">{filterCategory}</strong> en esta sesión.
               </div>
             ) : (
               filteredEntries.toReversed().map((entry, idx) => {
@@ -750,16 +788,16 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
 
           {/* Nuevas Entidades Descubiertas */}
           {displayedSession.discoveries.newEntities.length > 0 && (
-            <div className="rounded-xl border border-sky-500/25 bg-slate-950/60 p-4 space-y-2.5">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-sky-400" />
+            <div className="rounded-xl parchment-card p-4 space-y-2.5">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#1e4e79] flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-[#1e4e79]" />
                 <span>PNJs y Lugares Descubiertos</span>
               </h3>
               <ul className="space-y-1.5">
                 {displayedSession.discoveries.newEntities.map((ent, idx) => (
                   <li
                     key={idx}
-                    className="text-xs text-slate-200 bg-slate-900/70 px-3 py-2 rounded-lg border border-slate-800/80"
+                    className="text-xs text-[#2b1e14] bg-[#f7ecd2] px-3 py-2 rounded-lg border border-[#c8a66a]"
                   >
                     <WikiText
                       text={ent}
@@ -774,11 +812,11 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
 
           {/* Resumen de cierre si existe */}
           {displayedSession.summary && (
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-              <div className="text-xs font-bold uppercase tracking-wider text-amber-300/90 mb-1.5">
+            <div className="rounded-xl parchment-card p-4">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#7a1e1e] mb-1.5">
                 Resumen de Sesión
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
+              <p className="text-xs text-[#2b1e14] leading-relaxed">
                 <WikiText
                   text={displayedSession.summary}
                   entities={entities}
@@ -794,6 +832,17 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
           currentLocation={displayedSession.location}
           onSelectEntity={onSelectEntity}
         />
+      ) : activeTab === 'tactical' ? (
+        tacticalMap && onTacticalMapUpdated ? (
+          <TacticalMap
+            tacticalMap={tacticalMap}
+            characters={characters}
+            isDmUnlocked={dmChat.isDmUnlocked}
+            dmPin={dmPin}
+            onMapUpdated={onTacticalMapUpdated}
+            onSendPrompt={dmChat.isDmUnlocked ? dmChat.onSendPrompt : undefined}
+          />
+        ) : null
       ) : (
         <DmChatView {...dmChat} />
       )}

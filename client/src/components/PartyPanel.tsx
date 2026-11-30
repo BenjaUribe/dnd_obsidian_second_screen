@@ -26,6 +26,7 @@ import {
   ArrowLeftRight,
   Pin,
   Tent,
+  Award,
 } from 'lucide-react';
 import { CharacterSheet, VaultEntity } from '../types';
 import { WikiText } from './WikiText';
@@ -64,6 +65,8 @@ interface PartyPanelProps {
   allowPlayerLevelUp?: boolean;
   onToggleAllowLevelUp?: () => void;
   onSubmitLevelUp?: (character: CharacterSheet, prompt: string) => Promise<void> | void;
+  myCharId?: string;
+  onMyCharIdChange?: (charId: string) => void;
 }
 
 type DetailTab = 'inventory' | 'spells' | 'roadmap';
@@ -130,6 +133,8 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
   allowPlayerLevelUp = false,
   onToggleAllowLevelUp,
   onSubmitLevelUp,
+  myCharId: externalMyCharId,
+  onMyCharIdChange,
 }) => {
   const canTriggerLevelUp = Boolean(
     isDmUnlocked ? onSendPrompt || onSubmitLevelUp : allowPlayerLevelUp && onSubmitLevelUp
@@ -142,7 +147,8 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
   const [isTradeOpen, setIsTradeOpen] = useState(false);
   const [isRestOpen, setIsRestOpen] = useState(false);
-  const [myCharId, setMyCharId] = useState<string>(() => {
+  const [bravoFlashId, setBravoFlashId] = useState<string | null>(null);
+  const [internalMyCharId, setInternalMyCharId] = useState<string>(() => {
     try {
       return localStorage.getItem(MY_CHAR_STORAGE_KEY) || '';
     } catch {
@@ -150,13 +156,38 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
     }
   });
 
+  const myCharId = externalMyCharId !== undefined ? externalMyCharId : internalMyCharId;
+
   const toggleMyChar = (e: React.MouseEvent, charId: string) => {
     e.stopPropagation();
     const next = myCharId === charId ? '' : charId;
-    setMyCharId(next);
+    setInternalMyCharId(next);
+    onMyCharIdChange?.(next);
     try {
       if (next) localStorage.setItem(MY_CHAR_STORAGE_KEY, next);
       else localStorage.removeItem(MY_CHAR_STORAGE_KEY);
+    } catch {
+      // Ignorar
+    }
+  };
+
+  const handleQuickBravo = async (e: React.MouseEvent, targetChar: CharacterSheet) => {
+    e.stopPropagation();
+    const others = characters.filter((c) => c.id !== targetChar.id);
+    const fromId = myCharId && myCharId !== targetChar.id ? myCharId : others[0]?.id;
+    try {
+      const res = await fetch('/api/mechanics/bravo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fromCharacterId: fromId,
+          toCharacterId: targetChar.id,
+        }),
+      });
+      if (res.ok) {
+        setBravoFlashId(targetChar.id);
+        setTimeout(() => setBravoFlashId(null), 2200);
+      }
     } catch {
       // Ignorar
     }
@@ -270,6 +301,18 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
         total,
       },
     }));
+    fetch('/api/rolls/record-stat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        characterId: char.id,
+        characterName: char.name.replace(/_/g, ' '),
+        chosenDie: die,
+        total,
+        method: 'digital',
+        skillOrAbility: `Atributo ${stat}`,
+      }),
+    }).catch(() => {});
   };
 
   return (
@@ -447,6 +490,25 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                               }`}
                             />
                           </button>
+                          {/* Botón de Reconocimiento entre Jugadores («Bravo») */}
+                          {characters.length >= 2 && myCharId !== char.id && (
+                            <button
+                              type="button"
+                              onClick={(e) => handleQuickBravo(e, char)}
+                              title={`Dar un «Bravo» de rol a ${char.name.replace(
+                                /_/g,
+                                ' '
+                              )} (otorga Inspiración Heroica ⭐)`}
+                              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 transition-all ${
+                                bravoFlashId === char.id
+                                  ? 'bg-[#7a1e1e] text-[#fff1cf] border-[#e0b861] scale-105'
+                                  : 'bg-[#e0b861]/30 hover:bg-[#e0b861] text-[#3d1611] border-[#8c6223]'
+                              }`}
+                            >
+                              <Award className="w-2.5 h-2.5 text-[#7a1e1e]" />
+                              <span>{bravoFlashId === char.id ? '¡Bravo! ⭐' : 'Bravo'}</span>
+                            </button>
+                          )}
                         </div>
                         <p className="text-xs text-[#4a3525] font-semibold mt-0.5 truncate">
                           {char.race} •{' '}
@@ -709,34 +771,6 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                     )}
                   </div>
 
-                  {/* Estados Alterados (si existen) */}
-                  {char.conditions.length > 0 && (
-                    <div className="mb-3 flex flex-wrap items-center gap-1.5">
-                      {char.conditions.map((cond) => {
-                        const desc =
-                          conditionsMap[cond.toLowerCase()] ||
-                          'Estado activo en el personaje. Haz clic para consultar el Motor de Reglas.';
-                        return (
-                          <button
-                            key={cond}
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectEntity(
-                                '6. Estados Alterados (Recordatorio Obligatorio en Turno)'
-                              );
-                            }}
-                            title={desc}
-                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold bg-rose-500/20 text-rose-200 border border-rose-500/40 hover:bg-rose-500/30 transition-colors"
-                          >
-                            <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
-                            <span>{cond}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
                   {/* SECCIÓN PLEGABLE (ACORDEÓN): Atributos, Monedas, Ataques y Rasgos */}
                   {!cardExpanded ? (
                     <div className="flex items-center justify-between gap-2 pt-1 text-xs text-[#4a3525]">
@@ -805,26 +839,26 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                     })}
                   </div>
 
-                  {/* Resultado de Tirada Rápida de Atributo */}
+                  {/* Resultado de Tirada Rápida de Atributo (Caja de alto contraste en madera oscura y bronce) */}
                   {activeRoll && (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="mb-3 p-2.5 rounded-lg bg-amber-950/35 border border-amber-500/45 flex items-center justify-between gap-2 text-xs"
+                      className="mb-3 p-2.5 rounded-xl bg-[#22160f] border-2 border-[#c89b3c] shadow-md flex items-center justify-between gap-2 text-xs"
                     >
                       <div className="flex items-center gap-1.5">
-                        <Dices className="w-4 h-4 text-amber-400 shrink-0" />
-                        <span className="text-slate-200">
-                          <strong>{activeRoll.stat}:</strong>{' '}
-                          <span className="font-mono text-slate-300">
+                        <Dices className="w-4 h-4 text-[#f0cb75] shrink-0" />
+                        <span className="text-[#fff1cf]">
+                          <strong className="text-[#f0cb75]">{activeRoll.stat}:</strong>{' '}
+                          <span className="font-mono text-[#e8cfa0]">
                             1d20 ({activeRoll.die}) {formatMod(activeRoll.mod)} =
                           </span>{' '}
                           <strong
-                            className={`font-mono text-sm ${
+                            className={`font-mono text-sm px-1.5 py-0.5 rounded ${
                               activeRoll.die === 20
-                                ? 'text-emerald-300'
+                                ? 'bg-[#e0b861] text-[#1d1208]'
                                 : activeRoll.die === 1
-                                ? 'text-rose-400'
-                                : 'text-amber-300'
+                                ? 'bg-rose-700 text-white'
+                                : 'text-[#f0cb75]'
                             }`}
                           >
                             {activeRoll.total}
@@ -842,7 +876,7 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                               );
                             }}
                             title="Enviar resultado al DM"
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px]"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded brass-btn font-extrabold text-[11px]"
                           >
                             <Send className="w-3 h-3" />
                             <span>Al DM</span>
@@ -857,7 +891,7 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                               return next;
                             })
                           }
-                          className="p-0.5 text-slate-400 hover:text-slate-200"
+                          className="p-0.5 text-[#c8a870] hover:text-white"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -1203,27 +1237,27 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                     <>
                       {/* Estadísticas de Lanzamiento */}
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                        <div className="rounded-lg bg-slate-950/80 border border-slate-800 p-3">
-                          <div className="text-xs uppercase text-slate-300">Aptitud</div>
-                          <div className="text-sm font-bold text-sky-300">
+                        <div className="rounded-lg parchment-card p-3">
+                          <div className="text-xs uppercase font-bold text-[#5c412b]">Aptitud</div>
+                          <div className="text-sm font-extrabold text-[#1e4e79]">
                             {detailChar.spellcasting.ability}
                           </div>
                         </div>
-                        <div className="rounded-lg bg-slate-950/80 border border-slate-800 p-3">
-                          <div className="text-xs uppercase text-slate-300">Modificador</div>
-                          <div className="font-mono text-sm font-bold text-slate-100">
+                        <div className="rounded-lg parchment-card p-3">
+                          <div className="text-xs uppercase font-bold text-[#5c412b]">Modificador</div>
+                          <div className="font-mono text-sm font-extrabold text-[#2b1e14]">
                             {detailChar.spellcasting.modifier}
                           </div>
                         </div>
-                        <div className="rounded-lg bg-slate-950/80 border border-slate-800 p-3">
-                          <div className="text-xs uppercase text-slate-300">CD Salvación</div>
-                          <div className="font-mono text-sm font-bold text-amber-300">
+                        <div className="rounded-lg parchment-card p-3">
+                          <div className="text-xs uppercase font-bold text-[#5c412b]">CD Salvación</div>
+                          <div className="font-mono text-sm font-extrabold text-[#7a1e1e]">
                             {detailChar.spellcasting.saveDc}
                           </div>
                         </div>
-                        <div className="rounded-lg bg-slate-950/80 border border-slate-800 p-3">
-                          <div className="text-xs uppercase text-slate-300">Bonif. Ataque</div>
-                          <div className="font-mono text-sm font-bold text-rose-300">
+                        <div className="rounded-lg parchment-card p-3">
+                          <div className="text-xs uppercase font-bold text-[#5c412b]">Bonif. Ataque</div>
+                          <div className="font-mono text-sm font-extrabold text-[#8b1e1e]">
                             {detailChar.spellcasting.attackBonus}
                           </div>
                         </div>
@@ -1232,7 +1266,7 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                       {/* Espacios de Conjuro */}
                       {detailChar.spellcasting.slots.some((s) => s.total > 0) && (
                         <div>
-                          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
+                          <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c412b] mb-2">
                             Espacios de Conjuro
                           </h3>
                           <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
@@ -1243,12 +1277,12 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                                 return (
                                   <div
                                     key={slot.level}
-                                    className="rounded-lg bg-slate-950/80 border border-sky-500/30 p-2.5 text-center"
+                                    className="rounded-lg bg-[#22160f] border border-[#c89b3c] p-2.5 text-center"
                                   >
-                                    <div className="text-xs font-bold text-sky-300 uppercase">
+                                    <div className="text-xs font-bold text-[#f0cb75] uppercase">
                                       Nivel {slot.level}
                                     </div>
-                                    <div className="font-mono text-sm font-bold text-slate-100 my-1">
+                                    <div className="font-mono text-sm font-bold text-[#fff1cf] my-1">
                                       {available} / {slot.total}
                                     </div>
                                     <div className="flex justify-center gap-1">
@@ -1280,8 +1314,8 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                                               isDmUnlocked ? 'hover:scale-125 cursor-pointer' : 'cursor-default'
                                             } ${
                                               isAvailable
-                                                ? 'bg-sky-400 shadow-[0_0_6px_rgba(56,189,248,0.6)]'
-                                                : 'bg-slate-800 border border-slate-700'
+                                                ? 'bg-[#e0b861] shadow-[0_0_6px_rgba(224,184,97,0.7)]'
+                                                : 'bg-[#120c08] border border-[#8c6223]'
                                             }`}
                                           />
                                         );
@@ -1296,17 +1330,17 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
 
                       {/* Trucos y Conjuros Preparados */}
                       <div>
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#5c412b] mb-2">
                           Trucos y Conjuros Preparados
                         </h3>
                         {detailChar.spellcasting.preparedSpells.length === 0 ? (
-                          <p className="text-xs text-slate-400">
+                          <p className="text-xs text-[#6d4f33]">
                             No hay conjuros preparados listados en la tabla.
                           </p>
                         ) : (
-                          <div className="overflow-x-auto rounded-lg border border-slate-800">
+                          <div className="overflow-x-auto rounded-lg border border-[#b89154]">
                             <table className="w-full text-left text-xs border-collapse">
-                              <thead className="bg-slate-950 text-slate-300">
+                              <thead className="bg-[#d7bc88] text-[#2b1e14]">
                                 <tr>
                                   <th className="py-2 px-3">Niv.</th>
                                   <th className="py-2 px-3">Nombre</th>
@@ -1315,20 +1349,20 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                                   <th className="py-2 px-3">Notas</th>
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-slate-800/70">
+                              <tbody className="divide-y divide-[#b89154]/60">
                                 {detailChar.spellcasting.preparedSpells.map((sp, i) => (
-                                  <tr key={i} className="bg-slate-900/60">
-                                    <td className="py-2 px-3 font-mono text-sky-300">
+                                  <tr key={i} className="bg-[#f5e9cc]">
+                                    <td className="py-2 px-3 font-mono font-bold text-[#1e4e79]">
                                       {sp.level === 0 ? 'Truco' : sp.level}
                                     </td>
-                                    <td className="py-2 px-3 font-semibold text-slate-100">
+                                    <td className="py-2 px-3 font-bold text-[#2b1e14]">
                                       {sp.name}
                                     </td>
-                                    <td className="py-2 px-3 text-slate-300">
+                                    <td className="py-2 px-3 text-[#4a3525]">
                                       {sp.castingTime}
                                     </td>
-                                    <td className="py-2 px-3 text-slate-300">{sp.range}</td>
-                                    <td className="py-2 px-3 text-slate-300">{sp.notes}</td>
+                                    <td className="py-2 px-3 text-[#4a3525]">{sp.range}</td>
+                                    <td className="py-2 px-3 text-[#352417]">{sp.notes}</td>
                                   </tr>
                                 ))}
                               </tbody>
@@ -1345,17 +1379,20 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
               {activeTab === 'roadmap' && (
                 <div className="space-y-3">
                   {detailChar.roadmap.length === 0 ? (
-                    <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-8 text-center text-sm text-slate-300">
+                    <div className="rounded-xl parchment-card p-8 text-center text-sm text-[#4a3525]">
                       Esta ficha no incluye una sección de{' '}
-                      <code className="text-amber-300">Hoja de Ruta de Clase y Subclase</code>.
+                      <code className="text-[#7a1e1e] font-bold">
+                        Hoja de Ruta de Clase y Subclase
+                      </code>
+                      .
                     </div>
                   ) : (
                     detailChar.roadmap.map((tier) => (
                       <div
                         key={tier.levelLabel}
-                        className="rounded-xl border border-slate-800/90 bg-slate-950/60 p-3.5 space-y-2"
+                        className="rounded-xl parchment-card p-3.5 space-y-2"
                       >
-                        <div className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                        <div className="text-xs font-extrabold uppercase tracking-wider text-[#7a1e1e]">
                           {tier.levelLabel}
                         </div>
                         <div className="space-y-1.5">
@@ -1364,19 +1401,19 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                               key={idx}
                               className={`flex items-start gap-2.5 p-2.5 rounded-lg border text-xs ${
                                 item.unlocked
-                                  ? 'bg-emerald-950/25 border-emerald-500/35 text-slate-100'
-                                  : 'bg-slate-900/50 border-slate-800/80 text-slate-400'
+                                  ? 'bg-[#1d6b45]/15 border-[#1d6b45]/45 text-[#114a2e]'
+                                  : 'bg-[#e7d4aa]/75 border-[#b89154]/60 text-[#4a3525]'
                               }`}
                             >
                               {item.unlocked ? (
-                                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                                <CheckCircle2 className="w-4 h-4 text-[#1d6b45] shrink-0 mt-0.5" />
                               ) : (
-                                <Circle className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+                                <Circle className="w-4 h-4 text-[#8c6223] shrink-0 mt-0.5" />
                               )}
                               <div>
                                 <span
-                                  className={`font-semibold ${
-                                    item.unlocked ? 'text-emerald-200' : 'text-slate-300'
+                                  className={`font-bold ${
+                                    item.unlocked ? 'text-[#114a2e]' : 'text-[#2b1e14]'
                                   }`}
                                 >
                                   {item.label}
@@ -1603,14 +1640,14 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
                 </div>
 
                 {/* Barra de HP */}
-                <div className="mt-2.5">
+                <div className="mt-2.5 rounded-lg bg-[#22160f] border border-[#8c6223]/65 p-2">
                   <div className="flex items-center justify-between text-xs mb-1">
                     <span className={`font-semibold ${hp.textColor}`}>{hp.label}</span>
-                    <span className="font-mono font-bold text-slate-200">
+                    <span className="font-mono font-bold text-[#fff1cf]">
                       {char.hpCurrent}/{char.hpMax} HP
                     </span>
                   </div>
-                  <div className="w-full h-2 bg-slate-950 rounded-full overflow-hidden">
+                  <div className="w-full h-2 bg-[#120c08] rounded-full overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all ${hp.barColor}`}
                       style={{ width: `${hp.pct}%` }}
@@ -1623,7 +1660,7 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
                     {char.conditions.map((cond, i) => (
                       <span
                         key={i}
-                        className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-rose-950/60 border border-rose-500/40 text-rose-200"
+                        className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#8b1e1e] border border-[#5c1916] text-[#fff1cf]"
                       >
                         {cond}
                       </span>
@@ -1666,14 +1703,38 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {characters.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const others = characters.filter((c) => c.id !== selectedChar.id);
+                    await fetch('/api/mechanics/bravo', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        fromCharacterId: others[0]?.id,
+                        toCharacterId: selectedChar.id,
+                      }),
+                    }).catch(() => {});
+                  }}
+                  title={`Dar un «Bravo» de rol a ${selectedChar.name.replace(
+                    /_/g,
+                    ' '
+                  )} (otorga Inspiración Heroica ⭐)`}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl brass-btn text-xs font-extrabold transition-all"
+                >
+                  <Award className="w-4 h-4" />
+                  <span>👏 Dar «Bravo» (+Inspiración)</span>
+                </button>
+              )}
               {selectedChar.level < 20 && canTriggerLevelUp && (
                 <button
                   type="button"
                   onClick={() => setLevelUpCharId(selectedChar.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold transition-all ${
                     selCanLevelUp
-                      ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/25 animate-pulse'
-                      : 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/50'
+                      ? 'brass-btn animate-pulse'
+                      : 'brass-btn-dark'
                   }`}
                 >
                   <ArrowUpCircle className="w-4 h-4" />
@@ -1683,9 +1744,9 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectEntity(selectedChar.fileName)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl brass-btn-dark text-xs font-semibold"
               >
-                <FileText className="w-4 h-4 text-amber-400" />
+                <FileText className="w-4 h-4 text-[#e0b861]" />
                 <span>Abrir Nota .md</span>
               </button>
             </div>
@@ -1768,14 +1829,27 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
                   type="button"
                   onClick={() => {
                     const die = rollCryptoD20();
+                    const total = die + attr.modifier;
                     setQuickRoll({
                       charId: selectedChar.id,
                       charName: selectedChar.name.replace(/_/g, ' '),
                       stat,
                       die,
                       mod: attr.modifier,
-                      total: die + attr.modifier,
+                      total,
                     });
+                    fetch('/api/rolls/record-stat', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        characterId: selectedChar.id,
+                        characterName: selectedChar.name.replace(/_/g, ' '),
+                        chosenDie: die,
+                        total,
+                        method: 'digital',
+                        skillOrAbility: `Atributo ${stat}`,
+                      }),
+                    }).catch(() => {});
                   }}
                   title={`Clic para tirar 1d20 ${formatMod(attr.modifier)} (${stat})`}
                   className="shield-stat border border-[#c89b3c]/60 hover:brightness-125 pt-2 pb-3 px-2 text-center transition-all group"
@@ -1792,19 +1866,33 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
             })}
           </div>
 
-          {/* Resultado de Tirada Rápida de Característica */}
+          {/* Resultado de Tirada Rápida de Característica (Caja de alto contraste en madera oscura y bronce) */}
           {quickRoll && quickRoll.charId === selectedChar.id && (
-            <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs">
-              <div className="flex items-center gap-2">
-                <Dices className="w-4 h-4 text-amber-400" />
-                <span className="text-slate-200">
-                  Tirada de <strong>{quickRoll.stat}</strong> ({quickRoll.charName}):{' '}
-                  <span className="font-mono text-slate-300">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#22160f] border-2 border-[#c89b3c] shadow-lg text-xs">
+              <div className="flex items-center gap-2.5">
+                <Dices className="w-4 h-4 text-[#f0cb75] shrink-0" />
+                <span className="text-[#fff1cf]">
+                  Tirada de <strong className="text-[#f0cb75]">{quickRoll.stat}</strong> (
+                  {quickRoll.charName}):{' '}
+                  <span className="font-mono text-[#e8cfa0]">
                     1d20 ({quickRoll.die}) {formatMod(quickRoll.mod)}
                   </span>{' '}
                   ={' '}
-                  <strong className="font-mono text-base text-amber-300">
+                  <strong
+                    className={`font-mono text-base px-2 py-0.5 rounded ${
+                      quickRoll.die === 20
+                        ? 'bg-[#e0b861] text-[#1d1208] shadow-[0_0_10px_rgba(224,184,97,0.75)]'
+                        : quickRoll.die === 1
+                        ? 'bg-rose-700 text-white'
+                        : 'text-[#f0cb75]'
+                    }`}
+                  >
                     {quickRoll.total}
+                    {quickRoll.die === 20
+                      ? ' 🌟 CRÍTICO'
+                      : quickRoll.die === 1
+                      ? ' 💀 PIFIA'
+                      : ''}
                   </strong>
                 </span>
               </div>
@@ -1818,7 +1906,7 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
                         false
                       )
                     }
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg brass-btn font-extrabold"
                   >
                     <Send className="w-3 h-3" />
                     <span>Enviar al DM</span>
@@ -1832,7 +1920,7 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
                         `Realizó una prueba de ${quickRoll.stat}: 1d20 (${quickRoll.die}) ${formatMod(quickRoll.mod)} = ${quickRoll.total}`
                       )
                     }
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 font-bold"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg brass-btn font-extrabold"
                   >
                     <Send className="w-3 h-3" />
                     <span>Sugerir tirada al DM</span>
@@ -1841,9 +1929,9 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setQuickRoll(null)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-slate-200"
+                  className="p-1 rounded-lg text-[#c8a870] hover:text-white"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
             </div>

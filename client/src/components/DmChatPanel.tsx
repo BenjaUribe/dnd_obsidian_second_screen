@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import ReactMarkdown, { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
   Send,
@@ -27,7 +27,14 @@ import {
   X,
   User,
   FastForward,
+  Cpu,
+  AlertTriangle,
 } from 'lucide-react';
+import {
+  buildContextualRulesDictionary,
+  enhanceReactChildrenWithRules,
+  QuickRuleLookupBar,
+} from './ContextualRulesText';
 
 export interface DmChatMessage {
   id: string;
@@ -43,6 +50,15 @@ export interface DmActionSuggestion {
   timestamp: string;
 }
 
+export interface DmContextStats {
+  activeThreadTurns: number;
+  activeThreadChars: number;
+  estimatedTokens: number;
+  recommendedMaxTokens: number;
+  usagePct: number;
+  shouldRefresh: boolean;
+}
+
 export interface DmChatSharedProps {
   messages: DmChatMessage[];
   suggestions: DmActionSuggestion[];
@@ -52,6 +68,8 @@ export interface DmChatSharedProps {
   conversationId: string | null;
   activeCampaign?: string;
   isDmUnlocked: boolean;
+  conditionsMap?: Record<string, string>;
+  contextStats?: DmContextStats | null;
   onRequestUnlockDm: () => void;
   onSendPrompt: (
     prompt: string,
@@ -75,7 +93,26 @@ const REMARK_PLUGINS = [remarkGfm];
 const ChatMessageBubble = React.memo<{
   msg: DmChatMessage;
   largeFont: boolean;
-}>(({ msg, largeFont }) => {
+  rulesDict: ReturnType<typeof buildContextualRulesDictionary>;
+}>(({ msg, largeFont, rulesDict }) => {
+  const markdownComponents: Components = useMemo(
+    () => ({
+      p: ({ children }) => (
+        <p>{enhanceReactChildrenWithRules(children, rulesDict)}</p>
+      ),
+      li: ({ children }) => (
+        <li>{enhanceReactChildrenWithRules(children, rulesDict)}</li>
+      ),
+      strong: ({ children }) => (
+        <strong>{enhanceReactChildrenWithRules(children, rulesDict)}</strong>
+      ),
+      em: ({ children }) => (
+        <em>{enhanceReactChildrenWithRules(children, rulesDict)}</em>
+      ),
+    }),
+    [rulesDict]
+  );
+
   if (msg.role === 'system') {
     return (
       <div className="flex items-center justify-center py-1">
@@ -120,12 +157,17 @@ const ChatMessageBubble = React.memo<{
               largeFont ? 'prose-base' : 'prose-sm'
             }`}
           >
-            <ReactMarkdown remarkPlugins={REMARK_PLUGINS}>
+            <ReactMarkdown
+              remarkPlugins={REMARK_PLUGINS}
+              components={markdownComponents}
+            >
               {msg.content || '...'}
             </ReactMarkdown>
           </div>
         ) : (
-          <p className="whitespace-pre-wrap">{msg.content}</p>
+          <p className="whitespace-pre-wrap">
+            {enhanceReactChildrenWithRules(msg.content, rulesDict)}
+          </p>
         )}
       </div>
     </div>
@@ -204,6 +246,8 @@ const DmChatSurface: React.FC<DmChatSurfaceProps> = ({
   conversationId,
   activeCampaign,
   isDmUnlocked,
+  conditionsMap = {},
+  contextStats,
   onRequestUnlockDm,
   onSendPrompt,
   onSendSuggestion,
@@ -230,6 +274,10 @@ const DmChatSurface: React.FC<DmChatSurfaceProps> = ({
   });
   const [largeFont, setLargeFont] = useState(false);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const rulesDict = useMemo(
+    () => buildContextualRulesDictionary(conditionsMap),
+    [conditionsMap]
+  );
 
   const effectivePlayerName =
     selectedPlayerName && characterNames.includes(selectedPlayerName)
@@ -281,7 +329,7 @@ const DmChatSurface: React.FC<DmChatSurfaceProps> = ({
     <div
       className={
         variant === 'fullscreen'
-          ? 'rounded-2xl leather-panel flex flex-col overflow-hidden h-[calc(100vh-175px)] min-h-[540px] shadow-2xl'
+          ? 'rounded-2xl leather-panel flex flex-col overflow-hidden h-[75vh] lg:h-full min-h-[480px] shadow-2xl'
           : variant === 'embedded'
           ? 'rounded-xl leather-panel flex flex-col overflow-hidden h-[72vh] min-h-[480px]'
           : `mb-2 rounded-2xl leather-panel backdrop-blur-xl shadow-[0_12px_45px_rgba(0,0,0,0.75)] flex flex-col overflow-hidden transition-all duration-200 ${
@@ -326,6 +374,31 @@ const DmChatSurface: React.FC<DmChatSurfaceProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {/* Indicador de Contexto / Tokens de agy */}
+          {contextStats && contextStats.estimatedTokens > 0 && (
+            <div
+              title={`Uso estimado del hilo de agy: ~${contextStats.estimatedTokens.toLocaleString()} tokens (${contextStats.activeThreadTurns} turnos). ${
+                contextStats.shouldRefresh
+                  ? 'Se recomienda usar Refrescar hilo para acelerar respuestas.'
+                  : 'Contexto en rango óptimo.'
+              }`}
+              className={`hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-mono font-bold ${
+                contextStats.shouldRefresh
+                  ? 'bg-amber-500/20 text-amber-200 border-amber-400/60 animate-pulse'
+                  : 'bg-slate-900/90 text-emerald-300 border-slate-800'
+              }`}
+            >
+              <Cpu className="w-3 h-3" />
+              <span>
+                ~{(contextStats.estimatedTokens / 1000).toFixed(1)}k tok (
+                {contextStats.usagePct}%)
+              </span>
+            </div>
+          )}
+
+          {/* Buscador Contextual de Conjuros y Condiciones */}
+          <QuickRuleLookupBar conditionsMap={conditionsMap} />
+
           <button
             type="button"
             onClick={() => setLargeFont((prev) => !prev)}
@@ -392,6 +465,32 @@ const DmChatSurface: React.FC<DmChatSurfaceProps> = ({
         </div>
       </div>
 
+      {/* Aviso cuando el hilo de agy acumula mucho contexto y conviene usar Refrescar hilo */}
+      {isDmUnlocked && contextStats?.shouldRefresh && (
+        <div className="px-3.5 py-2 bg-amber-950/75 border-b border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-amber-200">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>
+              Hilo de <code className="text-amber-300">agy</code> con{' '}
+              <strong>
+                ~{(contextStats.estimatedTokens / 1000).toFixed(1)}k tokens
+              </strong>{' '}
+              ({contextStats.activeThreadTurns} turnos). Conviene{' '}
+              <strong>Refrescar hilo</strong> para respuestas más rápidas.
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={isProcessing}
+            onClick={onRefreshContext}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] disabled:opacity-40 shrink-0"
+          >
+            <RefreshCw className="w-3 h-3" />
+            <span>Refrescar hilo ahora</span>
+          </button>
+        </div>
+      )}
+
       {/* Historial de Mensajes */}
       <div
         ref={messagesContainerRef}
@@ -406,12 +505,17 @@ const DmChatSurface: React.FC<DmChatSurfaceProps> = ({
                 : 'Aún no hay mensajes en esta sesión. Aquí aparecerá en vivo la narración del Dungeon Master.'}
             </p>
             <p className="text-xs text-slate-500">
-              Cualquier cambio que el DM haga en Obsidian se reflejará automáticamente en el HUD.
+              Pasa el cursor sobre cualquier conjuro o condición resaltada para ver sus reglas 5e sin salir del chat.
             </p>
           </div>
         ) : (
           messages.map((msg) => (
-            <ChatMessageBubble key={msg.id} msg={msg} largeFont={largeFont} />
+            <ChatMessageBubble
+              key={msg.id}
+              msg={msg}
+              largeFont={largeFont}
+              rulesDict={rulesDict}
+            />
           ))
         )}
 
