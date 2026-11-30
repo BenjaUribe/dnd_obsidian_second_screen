@@ -2,10 +2,12 @@ import React from 'react';
 import { Swords, Shield, Heart, AlertCircle } from 'lucide-react';
 import { SessionLog, VaultEntity } from '../types';
 import { WikiText } from './WikiText';
+import { ConditionBadge } from './ConditionBadge';
 
 interface CombatTrackerProps {
   session: SessionLog | null;
   entities: Record<string, VaultEntity>;
+  conditionsMap?: Record<string, string>;
   onSelectEntity: (entityName: string) => void;
 }
 
@@ -37,6 +39,7 @@ function cleanConditionDisplay(raw: string): string {
 export const CombatTracker: React.FC<CombatTrackerProps> = ({
   session,
   entities,
+  conditionsMap = {},
   onSelectEntity,
 }) => {
   if (!session || !session.combateActivo || session.combatTracker.length === 0) {
@@ -119,19 +122,19 @@ export const CombatTracker: React.FC<CombatTrackerProps> = ({
                     </td>
                     <td className="py-2.5 px-4 text-[#e5d2ad]">
                       {isNone ? (
-                        <span className="text-slate-400">Ninguno</span>
+                        <span className="text-[#a98d62]">Ninguno</span>
                       ) : (
                         <span className="inline-flex flex-wrap gap-1.5">
                           {cleanConds.split(/,|;/).map((c, cIdx) => {
                             const label = c.trim();
                             if (!label) return null;
                             return (
-                              <span
+                              <ConditionBadge
                                 key={cIdx}
-                                className="px-2 py-0.5 rounded-md text-xs font-semibold bg-rose-500/20 text-rose-200 border border-rose-500/40"
-                              >
-                                {label}
-                              </span>
+                                condition={label}
+                                conditionsMap={conditionsMap}
+                                variant="dark"
+                              />
                             );
                           })}
                         </span>

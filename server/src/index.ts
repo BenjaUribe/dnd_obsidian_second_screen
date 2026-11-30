@@ -8,6 +8,24 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { VaultWatcher } from './watcher';
 import { AgyRunner, DmStreamEvent } from './agyRunner';
 import { resolveCampaignsDir } from './parser';
+import { CharacterCurrencies } from './types';
+import {
+  addItemToCharacterFile,
+  parseSessionCoins,
+  removeItemFromCharacterFile,
+  removeItemFromSessionLoot,
+  updateCharacterCurrenciesInFile,
+  updateSessionCoinsLine,
+} from './lootService';
+import {
+  adjustCharacterHpInFile,
+  applyLongRestToCharacterFile,
+  applyShortRestToCharacterFile,
+  setDeathSavesInFile,
+  setSpellSlotExpendedInFile,
+  toggleConditionInFile,
+  toggleHeroicInspirationInFile,
+} from './mechanicsService';
 
 // Cargar variables de entorno desde la raíz del monorepo o directorio actual
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
@@ -31,11 +49,64 @@ interface StoredDmSuggestion {
   timestamp: string;
 }
 
+interface PartyPollOption {
+  id: string;
+  label: string;
+  votes: string[];
+}
+
+interface PartyPoll {
+  id: string;
+  question: string;
+  options: PartyPollOption[];
+  createdAt: string;
+  closed: boolean;
+}
+
 const MAX_DM_HISTORY = 200;
 const MAX_DM_SUGGESTIONS = 50;
 let dmHistory: StoredDmMessage[] = [];
 let dmSuggestions: StoredDmSuggestion[] = [];
 let allowPlayerLevelUp = false;
+let activePoll: PartyPoll | null = null;
+
+function getChatHistoryFilePath(campaign: string): string {
+  const { dirPath: campaignsDir } = resolveCampaignsDir(VAULT_PATH);
+  const baseDir = campaign
+    ? path.join(campaignsDir, campaign)
+    : VAULT_PATH;
+  return path.join(baseDir, '.dm_chat_history.json');
+}
+
+function loadDmHistoryForCampaign(campaign: string): StoredDmMessage[] {
+  try {
+    const fp = getChatHistoryFilePath(campaign);
+    if (!fs.existsSync(fp)) return [];
+    const raw = fs.readFileSync(fp, 'utf-8');
+    const parsed = JSON.parse(raw) as { messages?: StoredDmMessage[] };
+    if (Array.isArray(parsed.messages)) {
+      return parsed.messages.slice(-MAX_DM_HISTORY);
+    }
+  } catch (err) {
+    console.warn(`[ChatHistory] No se pudo leer historial de ${campaign}:`, err);
+  }
+  return [];
+}
+
+function saveDmHistoryForCampaign(campaign: string, messages: StoredDmMessage[]): void {
+  try {
+    const fp = getChatHistoryFilePath(campaign);
+    const dir = path.dirname(fp);
+    if (!fs.existsSync(dir)) return;
+    fs.writeFileSync(
+      fp,
+      JSON.stringify({ messages: messages.slice(-MAX_DM_HISTORY) }, null, 2),
+      'utf-8'
+    );
+  } catch (err) {
+    console.warn(`[ChatHistory] No se pudo guardar historial de ${campaign}:`, err);
+  }
+}
 
 function nowTimeLabel(): string {
   return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -46,6 +117,7 @@ function pushDmHistory(msg: StoredDmMessage): void {
   if (dmHistory.length > MAX_DM_HISTORY) {
     dmHistory = dmHistory.slice(-MAX_DM_HISTORY);
   }
+  saveDmHistoryForCampaign(vaultWatcher.getActiveCampaign(), dmHistory);
 }
 
 function extractRequestPin(req: Request): string {
@@ -78,6 +150,7 @@ const vaultWatcher = new VaultWatcher(VAULT_PATH);
 vaultWatcher.start();
 
 const agyRunner = new AgyRunner(VAULT_PATH, vaultWatcher.getActiveCampaign());
+dmHistory = loadDmHistoryForCampaign(vaultWatcher.getActiveCampaign());
 
 // Conjunto de clientes SSE activos
 const sseClients = new Set<Response>();
@@ -128,10 +201,15 @@ app.get('/api/vault', (req: Request, res: Response) => {
   agyRunner.setActiveCampaign(state.activeCampaign);
 
   if (requestedCampaign && state.activeCampaign !== prevCampaign) {
-    dmHistory = [];
+    dmHistory = loadDmHistoryForCampaign(state.activeCampaign);
     dmSuggestions = [];
+    activePoll = null;
     broadcastDmControl({ type: 'dm-reset' });
+    for (const msg of dmHistory) {
+      broadcastDmControl({ type: 'dm-system', message: msg });
+    }
     broadcastDmControl({ type: 'dm-suggestion-clear' });
+    broadcastDmControl({ type: 'dm-poll-update', poll: null });
     broadcastVaultState(state, 'campaign-switch', `Campañas/${state.activeCampaign}`);
   }
 
@@ -266,7 +344,16 @@ type DmBroadcastPayload =
   | { type: 'dm-suggestion-add'; suggestion: StoredDmSuggestion }
   | { type: 'dm-suggestion-remove'; id: string }
   | { type: 'dm-suggestion-clear' }
-  | { type: 'dm-levelup-permission'; allowed: boolean };
+  | { type: 'dm-levelup-permission'; allowed: boolean }
+  | { type: 'dm-poll-update'; poll: PartyPoll | null }
+  | {
+      type: 'dm-concentration-alert';
+      characterId: string;
+      characterName: string;
+      damageTaken: number;
+      dc: number;
+      conModifier: number;
+    };
 
 function broadcastDmControl(evt: DmBroadcastPayload): void {
   const sseData = JSON.stringify(evt);
@@ -302,6 +389,8 @@ function broadcastDmEvent(evt: DmStreamEvent): void {
         timestamp: nowTimeLabel(),
       });
     }
+  } else if (evt.type === 'dm-done') {
+    saveDmHistoryForCampaign(vaultWatcher.getActiveCampaign(), dmHistory);
   } else if (evt.type === 'dm-error') {
     pushDmHistory({
       id: `err-${Date.now()}`,
@@ -334,7 +423,488 @@ app.get('/api/dm/status', (_req: Request, res: Response) => {
     messages: dmHistory,
     suggestions: dmSuggestions,
     allowPlayerLevelUp,
+    activePoll,
   });
+});
+
+/**
+ * Reclama un objeto del botín de la sesión y lo añade al inventario de un personaje
+ */
+app.post('/api/loot/claim-item', (req: Request, res: Response) => {
+  const { itemText, characterId, sessionId } = req.body as {
+    itemText?: string;
+    characterId?: string;
+    sessionId?: string;
+  };
+
+  if (!itemText?.trim() || !characterId?.trim()) {
+    res.status(400).json({ error: 'itemText y characterId son obligatorios.' });
+    return;
+  }
+
+  const state = vaultWatcher.getState();
+  const char = state.characters.find((c) => c.id === characterId || c.fileName === characterId);
+  const session =
+    (sessionId && state.sessions.find((s) => s.id === sessionId)) || state.activeSession;
+
+  if (!char || !session) {
+    res.status(404).json({ error: 'Personaje o sesión no encontrados.' });
+    return;
+  }
+
+  const removed = removeItemFromSessionLoot(session, itemText);
+  if (!removed) {
+    res.status(404).json({ error: 'El objeto ya fue repartido o no está en el botín.' });
+    return;
+  }
+
+  addItemToCharacterFile(char, itemText);
+  const nextState = vaultWatcher.refresh('loot-claim');
+  broadcastVaultState(nextState, 'change', char.filePath);
+
+  const sysMsg: StoredDmMessage = {
+    id: `sys-${Date.now()}`,
+    role: 'system',
+    content: `🎒 ${char.name.replace(/_/g, ' ')} reclamó del botín: ${itemText.trim()}`,
+    timestamp: nowTimeLabel(),
+  };
+  pushDmHistory(sysMsg);
+  broadcastDmControl({ type: 'dm-system', message: sysMsg });
+
+  res.json({ ok: true, state: nextState });
+});
+
+/**
+ * Reparte las monedas del botín de la sesión (a un PJ o equitativamente entre todo el grupo)
+ */
+app.post('/api/loot/distribute-coins', (req: Request, res: Response) => {
+  const { mode, characterId, sessionId } = req.body as {
+    mode?: 'equal' | 'single';
+    characterId?: string;
+    sessionId?: string;
+  };
+
+  const state = vaultWatcher.getState();
+  const session =
+    (sessionId && state.sessions.find((s) => s.id === sessionId)) || state.activeSession;
+
+  if (!session) {
+    res.status(404).json({ error: 'Sesión no encontrada.' });
+    return;
+  }
+
+  const pool = parseSessionCoins(session.discoveries.coins || '');
+  const totalAny = pool.pc + pool.pp + pool.pe + pool.po + pool.ppt;
+  if (totalAny === 0) {
+    res.status(400).json({ error: 'No hay monedas disponibles para repartir en esta sesión.' });
+    return;
+  }
+
+  if (mode === 'single') {
+    const char = state.characters.find((c) => c.id === characterId || c.fileName === characterId);
+    if (!char) {
+      res.status(404).json({ error: 'Personaje destino no encontrado.' });
+      return;
+    }
+    updateCharacterCurrenciesInFile(char, pool);
+    updateSessionCoinsLine(session, { pc: 0, pp: 0, pe: 0, po: 0, ppt: 0 });
+    const nextState = vaultWatcher.refresh('loot-coins');
+    broadcastVaultState(nextState, 'change', char.filePath);
+
+    const sysMsg: StoredDmMessage = {
+      id: `sys-${Date.now()}`,
+      role: 'system',
+      content: `🪙 ${char.name.replace(/_/g, ' ')} recogió las monedas del botín.`,
+      timestamp: nowTimeLabel(),
+    };
+    pushDmHistory(sysMsg);
+    broadcastDmControl({ type: 'dm-system', message: sysMsg });
+
+    res.json({ ok: true, state: nextState });
+    return;
+  }
+
+  if (state.characters.length === 0) {
+    res.status(400).json({ error: 'No hay personajes en la campaña para repartir.' });
+    return;
+  }
+
+  const count = state.characters.length;
+  const share: CharacterCurrencies = {
+    pc: Math.floor(pool.pc / count),
+    pp: Math.floor(pool.pp / count),
+    pe: Math.floor(pool.pe / count),
+    po: Math.floor(pool.po / count),
+    ppt: Math.floor(pool.ppt / count),
+  };
+  const remainder: CharacterCurrencies = {
+    pc: pool.pc % count,
+    pp: pool.pp % count,
+    pe: pool.pe % count,
+    po: pool.po % count,
+    ppt: pool.ppt % count,
+  };
+
+  for (const char of state.characters) {
+    updateCharacterCurrenciesInFile(char, share);
+  }
+  updateSessionCoinsLine(session, remainder);
+
+  const nextState = vaultWatcher.refresh('loot-coins-equal');
+  broadcastVaultState(nextState, 'change', session.filePath);
+
+  const sysMsg: StoredDmMessage = {
+    id: `sys-${Date.now()}`,
+    role: 'system',
+    content: `🪙 Botín de monedas repartido equitativamente entre ${count} aventureros.`,
+    timestamp: nowTimeLabel(),
+  };
+  pushDmHistory(sysMsg);
+  broadcastDmControl({ type: 'dm-system', message: sysMsg });
+
+  res.json({ ok: true, state: nextState });
+});
+
+/**
+ * Comercio / transferencia directa de monedas e ítems entre personajes
+ */
+app.post('/api/trade', (req: Request, res: Response) => {
+  const { fromCharacterId, toCharacterId, itemText, coins } = req.body as {
+    fromCharacterId?: string;
+    toCharacterId?: string;
+    itemText?: string;
+    coins?: Partial<CharacterCurrencies>;
+  };
+
+  if (!fromCharacterId || !toCharacterId || fromCharacterId === toCharacterId) {
+    res.status(400).json({ error: 'Debes elegir dos personajes distintos para comerciar.' });
+    return;
+  }
+
+  const state = vaultWatcher.getState();
+  const fromChar = state.characters.find(
+    (c) => c.id === fromCharacterId || c.fileName === fromCharacterId
+  );
+  const toChar = state.characters.find(
+    (c) => c.id === toCharacterId || c.fileName === toCharacterId
+  );
+
+  if (!fromChar || !toChar) {
+    res.status(404).json({ error: 'Uno de los personajes no existe.' });
+    return;
+  }
+
+  const coinKeys: (keyof CharacterCurrencies)[] = ['pc', 'pp', 'pe', 'po', 'ppt'];
+  const cleanCoins: CharacterCurrencies = { pc: 0, pp: 0, pe: 0, po: 0, ppt: 0 };
+  let hasCoins = false;
+
+  if (coins) {
+    for (const k of coinKeys) {
+      const val = Math.max(0, Math.floor(Number(coins[k] || 0)));
+      if (val > fromChar.currencies[k]) {
+        res.status(400).json({
+          error: `${fromChar.name.replace(/_/g, ' ')} no tiene suficiente ${k.toUpperCase()}.`,
+        });
+        return;
+      }
+      if (val > 0) {
+        cleanCoins[k] = val;
+        hasCoins = true;
+      }
+    }
+  }
+
+  const hasItem = Boolean(itemText && itemText.trim());
+  if (!hasItem && !hasCoins) {
+    res.status(400).json({ error: 'Selecciona al menos un objeto o monedas para transferir.' });
+    return;
+  }
+
+  if (hasItem && itemText) {
+    const removed = removeItemFromCharacterFile(fromChar, itemText);
+    if (!removed) {
+      res.status(404).json({ error: 'El objeto seleccionado no se encontró en el inventario origen.' });
+      return;
+    }
+    addItemToCharacterFile(toChar, itemText);
+  }
+
+  if (hasCoins) {
+    updateCharacterCurrenciesInFile(fromChar, {
+      pc: -cleanCoins.pc,
+      pp: -cleanCoins.pp,
+      pe: -cleanCoins.pe,
+      po: -cleanCoins.po,
+      ppt: -cleanCoins.ppt,
+    });
+    updateCharacterCurrenciesInFile(toChar, cleanCoins);
+  }
+
+  const nextState = vaultWatcher.refresh('player-trade');
+  broadcastVaultState(nextState, 'change', toChar.filePath);
+
+  const summaryParts: string[] = [];
+  if (hasItem && itemText) summaryParts.push(itemText.trim());
+  if (hasCoins) {
+    const cList = coinKeys
+      .filter((k) => cleanCoins[k] > 0)
+      .map((k) => `${cleanCoins[k]} ${k.toUpperCase()}`);
+    summaryParts.push(cList.join(', '));
+  }
+
+  const sysMsg: StoredDmMessage = {
+    id: `sys-${Date.now()}`,
+    role: 'system',
+    content: `🤝 Comercio: ${fromChar.name.replace(/_/g, ' ')} entregó ${summaryParts.join(
+      ' y '
+    )} a ${toChar.name.replace(/_/g, ' ')}.`,
+    timestamp: nowTimeLabel(),
+  };
+  pushDmHistory(sysMsg);
+  broadcastDmControl({ type: 'dm-system', message: sysMsg });
+
+  res.json({ ok: true, state: nextState });
+});
+
+/**
+ * Crea una nueva votación rápida de grupo (Party Poll) — solo DM
+ */
+app.post('/api/polls', requireDmPin, (req: Request, res: Response) => {
+  const { question, options } = req.body as {
+    question?: string;
+    options?: string[];
+  };
+
+  if (!question?.trim() || !Array.isArray(options) || options.filter((o) => o.trim()).length < 2) {
+    res.status(400).json({ error: 'La votación requiere una pregunta y al menos 2 opciones.' });
+    return;
+  }
+
+  activePoll = {
+    id: `poll-${Date.now()}`,
+    question: question.trim().slice(0, 200),
+    options: options
+      .map((o) => o.trim())
+      .filter(Boolean)
+      .slice(0, 6)
+      .map((label, idx) => ({
+        id: `opt-${idx + 1}`,
+        label: label.slice(0, 100),
+        votes: [],
+      })),
+    createdAt: nowTimeLabel(),
+    closed: false,
+  };
+
+  broadcastDmControl({ type: 'dm-poll-update', poll: activePoll });
+  res.status(201).json({ ok: true, poll: activePoll });
+});
+
+/**
+ * Registra o cambia el voto de un jugador en la votación activa
+ */
+app.post('/api/polls/vote', (req: Request, res: Response) => {
+  if (!activePoll || activePoll.closed) {
+    res.status(400).json({ error: 'No hay ninguna votación abierta en este momento.' });
+    return;
+  }
+
+  const { voterName, optionId } = req.body as {
+    voterName?: string;
+    optionId?: string;
+  };
+
+  const cleanVoter = (voterName || 'Jugador').trim().slice(0, 60) || 'Jugador';
+  const targetOption = activePoll.options.find((o) => o.id === optionId);
+  if (!targetOption) {
+    res.status(404).json({ error: 'Opción de votación no encontrada.' });
+    return;
+  }
+
+  for (const opt of activePoll.options) {
+    opt.votes = opt.votes.filter((v) => v.toLowerCase() !== cleanVoter.toLowerCase());
+  }
+  targetOption.votes.push(cleanVoter);
+
+  broadcastDmControl({ type: 'dm-poll-update', poll: activePoll });
+  res.json({ ok: true, poll: activePoll });
+});
+
+/**
+ * Cierra o limpia la votación activa — solo DM
+ */
+app.post('/api/polls/close', requireDmPin, (req: Request, res: Response) => {
+  const { clear } = req.body as { clear?: boolean };
+  if (clear || !activePoll) {
+    activePoll = null;
+  } else {
+    activePoll = { ...activePoll, closed: true };
+  }
+  broadcastDmControl({ type: 'dm-poll-update', poll: activePoll });
+  res.json({ ok: true, poll: activePoll });
+});
+
+/**
+ * Acciones mecánicas instantáneas en fichas `.md` (0 tokens de IA, solo DM)
+ */
+app.post('/api/mechanics/hp', requireDmPin, (req: Request, res: Response) => {
+  const { characterId, delta } = req.body as { characterId?: string; delta?: number };
+  const state = vaultWatcher.getState();
+  const char = state.characters.find((c) => c.id === characterId || c.fileName === characterId);
+  if (!char || typeof delta !== 'number' || !Number.isFinite(delta)) {
+    res.status(400).json({ error: 'characterId y delta numérico son obligatorios.' });
+    return;
+  }
+
+  const result = adjustCharacterHpInFile(char, Math.trunc(delta));
+  const nextState = vaultWatcher.refresh('mechanics-hp');
+  broadcastVaultState(nextState, 'change', char.filePath);
+
+  if (result.needsConcentrationCheck) {
+    broadcastDmControl({
+      type: 'dm-concentration-alert',
+      characterId: char.id,
+      characterName: char.name.replace(/_/g, ' '),
+      damageTaken: result.damageTaken,
+      dc: result.concentrationDc,
+      conModifier: char.attributes.CON.modifier,
+    });
+  }
+
+  res.json({ ok: true, ...result, state: nextState });
+});
+
+app.post('/api/mechanics/inspiration', requireDmPin, (req: Request, res: Response) => {
+  const { characterId, active } = req.body as { characterId?: string; active?: boolean };
+  const state = vaultWatcher.getState();
+  const char = state.characters.find((c) => c.id === characterId || c.fileName === characterId);
+  if (!char) {
+    res.status(404).json({ error: 'Personaje no encontrado.' });
+    return;
+  }
+  const nextVal = toggleHeroicInspirationInFile(char, active);
+  const nextState = vaultWatcher.refresh('mechanics-inspiration');
+  broadcastVaultState(nextState, 'change', char.filePath);
+  res.json({ ok: true, heroicInspiration: nextVal, state: nextState });
+});
+
+app.post('/api/mechanics/death-saves', requireDmPin, (req: Request, res: Response) => {
+  const { characterId, successes, failures } = req.body as {
+    characterId?: string;
+    successes?: number;
+    failures?: number;
+  };
+  const state = vaultWatcher.getState();
+  const char = state.characters.find((c) => c.id === characterId || c.fileName === characterId);
+  if (!char) {
+    res.status(404).json({ error: 'Personaje no encontrado.' });
+    return;
+  }
+  setDeathSavesInFile(
+    char,
+    typeof successes === 'number' ? successes : char.deathSaves.successes,
+    typeof failures === 'number' ? failures : char.deathSaves.failures
+  );
+  const nextState = vaultWatcher.refresh('mechanics-death-saves');
+  broadcastVaultState(nextState, 'change', char.filePath);
+  res.json({ ok: true, state: nextState });
+});
+
+app.post('/api/mechanics/condition', requireDmPin, (req: Request, res: Response) => {
+  const { characterId, condition, active } = req.body as {
+    characterId?: string;
+    condition?: string;
+    active?: boolean;
+  };
+  const state = vaultWatcher.getState();
+  const char = state.characters.find((c) => c.id === characterId || c.fileName === characterId);
+  if (!char || !condition?.trim()) {
+    res.status(400).json({ error: 'characterId y condition son obligatorios.' });
+    return;
+  }
+  const conditions = toggleConditionInFile(char, condition, active);
+  const nextState = vaultWatcher.refresh('mechanics-condition');
+  broadcastVaultState(nextState, 'change', char.filePath);
+  res.json({ ok: true, conditions, state: nextState });
+});
+
+app.post('/api/mechanics/spell-slot', requireDmPin, (req: Request, res: Response) => {
+  const { characterId, level, expended } = req.body as {
+    characterId?: string;
+    level?: number;
+    expended?: number;
+  };
+  const state = vaultWatcher.getState();
+  const char = state.characters.find((c) => c.id === characterId || c.fileName === characterId);
+  if (!char || typeof level !== 'number' || typeof expended !== 'number') {
+    res.status(400).json({ error: 'characterId, level y expended son obligatorios.' });
+    return;
+  }
+  setSpellSlotExpendedInFile(char, level, expended);
+  const nextState = vaultWatcher.refresh('mechanics-spell-slot');
+  broadcastVaultState(nextState, 'change', char.filePath);
+  res.json({ ok: true, state: nextState });
+});
+
+app.post('/api/mechanics/short-rest', requireDmPin, (req: Request, res: Response) => {
+  const { entries } = req.body as {
+    entries?: { characterId: string; hitDiceSpent: number; hpHealed: number }[];
+  };
+  if (!Array.isArray(entries) || entries.length === 0) {
+    res.status(400).json({ error: 'Se requiere al menos un personaje para el Descanso Corto.' });
+    return;
+  }
+  const state = vaultWatcher.getState();
+  const summaryParts: string[] = [];
+
+  for (const entry of entries) {
+    const char = state.characters.find(
+      (c) => c.id === entry.characterId || c.fileName === entry.characterId
+    );
+    if (!char) continue;
+    applyShortRestToCharacterFile(
+      char,
+      Math.max(0, Math.trunc(entry.hitDiceSpent || 0)),
+      Math.max(0, Math.trunc(entry.hpHealed || 0))
+    );
+    summaryParts.push(
+      `${char.name.replace(/_/g, ' ')} (+${Math.max(0, Math.trunc(entry.hpHealed || 0))} HP)`
+    );
+  }
+
+  const nextState = vaultWatcher.refresh('mechanics-short-rest');
+  broadcastVaultState(nextState, 'change', 'short-rest');
+
+  const sysMsg: StoredDmMessage = {
+    id: `sys-${Date.now()}`,
+    role: 'system',
+    content: `⛺ Descanso Corto aplicado: ${summaryParts.join(', ')}.`,
+    timestamp: nowTimeLabel(),
+  };
+  pushDmHistory(sysMsg);
+  broadcastDmControl({ type: 'dm-system', message: sysMsg });
+
+  res.json({ ok: true, state: nextState });
+});
+
+app.post('/api/mechanics/long-rest', requireDmPin, (_req: Request, res: Response) => {
+  const state = vaultWatcher.getState();
+  for (const char of state.characters) {
+    applyLongRestToCharacterFile(char);
+  }
+  const nextState = vaultWatcher.refresh('mechanics-long-rest');
+  broadcastVaultState(nextState, 'change', 'long-rest');
+
+  const sysMsg: StoredDmMessage = {
+    id: `sys-${Date.now()}`,
+    role: 'system',
+    content: `🌙 Descanso Largo completado: HP, espacios de conjuro y mitad de Dados de Golpe restaurados para todo el grupo.`,
+    timestamp: nowTimeLabel(),
+  };
+  pushDmHistory(sysMsg);
+  broadcastDmControl({ type: 'dm-system', message: sysMsg });
+
+  res.json({ ok: true, state: nextState });
 });
 
 /**
@@ -472,6 +1042,7 @@ app.delete('/api/dm/suggestions', requireDmPin, (_req: Request, res: Response) =
 app.post('/api/dm/reset', requireDmPin, (_req: Request, res: Response) => {
   agyRunner.resetSession();
   dmHistory = [];
+  saveDmHistoryForCampaign(vaultWatcher.getActiveCampaign(), dmHistory);
   broadcastDmControl({ type: 'dm-reset' });
   res.json({ ok: true, ...agyRunner.getStatus() });
 });

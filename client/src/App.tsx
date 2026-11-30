@@ -17,6 +17,8 @@ import {
   ScrollText,
   Compass,
   MessageSquare,
+  AlertTriangle,
+  Dices,
 } from 'lucide-react';
 import { CharacterSheet, VaultState } from './types';
 import { PartyPanel, CharactersView } from './components/PartyPanel';
@@ -32,6 +34,7 @@ import {
   DmChatSharedProps,
 } from './components/DmChatPanel';
 import { DiceRoller } from './components/DiceRoller';
+import { PartyPoll, PartyPollWidget } from './components/PartyPollWidget';
 
 const DM_PIN_STORAGE_KEY = 'dnd_hud_dm_pin';
 type DashboardTab = 'overview' | 'characters' | 'log' | 'quests' | 'dm-chat';
@@ -60,6 +63,15 @@ export const App: React.FC = () => {
   const [dmForceNewSession, setDmForceNewSession] = useState<boolean>(false);
   const [dmRehydrateContext, setDmRehydrateContext] = useState<boolean>(false);
   const [allowPlayerLevelUp, setAllowPlayerLevelUp] = useState<boolean>(false);
+  const [activePoll, setActivePoll] = useState<PartyPoll | null>(null);
+  const [concentrationAlert, setConcentrationAlert] = useState<{
+    characterId: string;
+    characterName: string;
+    damageTaken: number;
+    dc: number;
+    conModifier: number;
+    rollResult?: { die: number; total: number; passed: boolean };
+  } | null>(null);
 
   // Autenticación de DM mediante PIN
   const [dmPin, setDmPin] = useState<string>(() => {
@@ -158,6 +170,7 @@ export const App: React.FC = () => {
             setDmSuggestions(st.suggestions);
           }
           setAllowPlayerLevelUp(Boolean(st.allowPlayerLevelUp));
+          setActivePoll(st.activePoll ?? null);
         }
       })
       .catch(() => {});
@@ -210,6 +223,16 @@ export const App: React.FC = () => {
           setDmSuggestions([]);
         } else if (evt.type === 'dm-levelup-permission') {
           setAllowPlayerLevelUp(Boolean(evt.allowed));
+        } else if (evt.type === 'dm-poll-update') {
+          setActivePoll(evt.poll ?? null);
+        } else if (evt.type === 'dm-concentration-alert') {
+          setConcentrationAlert({
+            characterId: evt.characterId,
+            characterName: evt.characterName,
+            damageTaken: evt.damageTaken,
+            dc: evt.dc,
+            conModifier: evt.conModifier,
+          });
         } else if (evt.type === 'dm-start') {
           setDmProcessing(true);
           setDmToolLabel(null);
@@ -468,6 +491,56 @@ export const App: React.FC = () => {
       // Ignorar
     }
   }, [isDmUnlocked, dmPin, allowPlayerLevelUp]);
+
+  const handleCreatePoll = useCallback(
+    async (question: string, options: string[]) => {
+      if (!isDmUnlocked) return;
+      const res = await fetch('/api/polls', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-dm-pin': dmPin,
+        },
+        body: JSON.stringify({ question, options }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setActivePoll(data.poll ?? null);
+      }
+    },
+    [isDmUnlocked, dmPin]
+  );
+
+  const handleVotePoll = useCallback(async (voterName: string, optionId: string) => {
+    const res = await fetch('/api/polls/vote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voterName, optionId }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setActivePoll(data.poll ?? null);
+    }
+  }, []);
+
+  const handleClosePoll = useCallback(
+    async (clear = false) => {
+      if (!isDmUnlocked) return;
+      const res = await fetch('/api/polls/close', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-dm-pin': dmPin,
+        },
+        body: JSON.stringify({ clear }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setActivePoll(data.poll ?? null);
+      }
+    },
+    [isDmUnlocked, dmPin]
+  );
 
   const handleSubmitLevelUp = useCallback(
     async (character: CharacterSheet, prompt: string) => {
@@ -930,10 +1003,98 @@ export const App: React.FC = () => {
         </nav>
       </header>
 
+      {/* Votaciones Rápidas de Grupo (Party Polls) */}
+      <PartyPollWidget
+        poll={activePoll}
+        characterNames={characterNames}
+        isDmUnlocked={isDmUnlocked}
+        onCreatePoll={handleCreatePoll}
+        onVote={handleVotePoll}
+        onClosePoll={handleClosePoll}
+        onSendWinnerToDm={
+          isDmUnlocked ? (txt) => handleSendDmPrompt(txt, false) : undefined
+        }
+      />
+
+      {/* Alerta de Concentración en Vivo */}
+      {concentrationAlert && (
+        <section className="w-full px-4 lg:px-8 pt-3">
+          <div className="rounded-xl crimson-banner p-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+            <div className="flex items-center gap-3">
+              <AlertTriangle className="w-5 h-5 text-[#f0cb75] animate-pulse shrink-0" />
+              <div className="text-xs">
+                <div className="font-display font-bold text-[#fff1cf] text-sm">
+                  ¡Prueba de Concentración para {concentrationAlert.characterName}!
+                </div>
+                <p className="text-[#e8cfa0]">
+                  Recibió <strong>{concentrationAlert.damageTaken} de daño</strong>. Debe superar una
+                  salvación de <strong>Constitución CD {concentrationAlert.dc}</strong>
+                  {concentrationAlert.rollResult && (
+                    <span className="ml-2 font-mono font-bold">
+                      → Tirada: 1d20 ({concentrationAlert.rollResult.die}){' '}
+                      {concentrationAlert.conModifier >= 0
+                        ? `+ ${concentrationAlert.conModifier}`
+                        : `- ${Math.abs(concentrationAlert.conModifier)}`}{' '}
+                      = {concentrationAlert.rollResult.total}{' '}
+                      {concentrationAlert.rollResult.passed ? '✅ MANTIENE' : '❌ PIERDE'}
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {!concentrationAlert.rollResult && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const arr = new Uint32Array(1);
+                    window.crypto.getRandomValues(arr);
+                    const die = (arr[0] % 20) + 1;
+                    const total = die + concentrationAlert.conModifier;
+                    const passed = total >= concentrationAlert.dc;
+                    setConcentrationAlert((prev) =>
+                      prev ? { ...prev, rollResult: { die, total, passed } } : null
+                    );
+                    if (!passed && isDmUnlocked) {
+                      fetch('/api/mechanics/condition', {
+                        method: 'POST',
+                        headers: {
+                          'Content-Type': 'application/json',
+                          'x-dm-pin': dmPin,
+                        },
+                        body: JSON.stringify({
+                          characterId: concentrationAlert.characterId,
+                          condition: 'Concentración',
+                          active: false,
+                        }),
+                      }).catch(() => {});
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg brass-btn text-xs font-extrabold"
+                >
+                  <Dices className="w-3.5 h-3.5" />
+                  <span>Tirar Salv. CON</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setConcentrationAlert(null)}
+                className="p-1.5 rounded-lg brass-btn-dark"
+                title="Cerrar alerta"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Rastreador de Combate en vivo (visible solo cuando combateActivo === true) */}
       <CombatTracker
         session={vault.activeSession}
         entities={vault.entities}
+        conditionsMap={vault.rules?.conditionsMap || {}}
         onSelectEntity={(name) => setSelectedEntity(name)}
       />
 
@@ -950,6 +1111,7 @@ export const App: React.FC = () => {
                 onSelectEntity={(name) => setSelectedEntity(name)}
                 onSendPrompt={isDmUnlocked ? handleSendDmPrompt : undefined}
                 isDmUnlocked={isDmUnlocked}
+                dmPin={dmPin}
                 allowPlayerLevelUp={allowPlayerLevelUp}
                 onToggleAllowLevelUp={handleToggleAllowLevelUp}
                 onSubmitLevelUp={handleSubmitLevelUp}
@@ -988,6 +1150,7 @@ export const App: React.FC = () => {
               <SessionFeed
                 session={vault.activeSession}
                 sessions={vault.sessions}
+                characters={vault.characters}
                 entities={vault.entities}
                 mapa={vault.mapa || { nodos: [], aristas: [] }}
                 onSelectEntity={(name) => setSelectedEntity(name)}
@@ -1019,6 +1182,7 @@ export const App: React.FC = () => {
             onSendPrompt={isDmUnlocked ? handleSendDmPrompt : undefined}
             onSuggestAction={handleSendSuggestion}
             isDmUnlocked={isDmUnlocked}
+            dmPin={dmPin}
             allowPlayerLevelUp={allowPlayerLevelUp}
             onToggleAllowLevelUp={handleToggleAllowLevelUp}
             onSubmitLevelUp={handleSubmitLevelUp}
@@ -1031,6 +1195,7 @@ export const App: React.FC = () => {
               <SessionFeed
                 session={vault.activeSession}
                 sessions={vault.sessions}
+                characters={vault.characters}
                 entities={vault.entities}
                 mapa={vault.mapa || { nodos: [], aristas: [] }}
                 onSelectEntity={(name) => setSelectedEntity(name)}
@@ -1123,6 +1288,7 @@ export const App: React.FC = () => {
                 onSelectEntity={(name) => setSelectedEntity(name)}
                 onSendPrompt={isDmUnlocked ? handleSendDmPrompt : undefined}
                 isDmUnlocked={isDmUnlocked}
+                dmPin={dmPin}
                 allowPlayerLevelUp={allowPlayerLevelUp}
                 onToggleAllowLevelUp={handleToggleAllowLevelUp}
                 onSubmitLevelUp={handleSubmitLevelUp}

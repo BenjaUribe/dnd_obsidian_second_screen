@@ -19,8 +19,10 @@ import {
   Eye,
   Map,
   MessageSquare,
+  HandCoins,
 } from 'lucide-react';
 import {
+  CharacterSheet,
   normalizeEntityKey,
   SessionLog,
   SessionLogCategory,
@@ -34,6 +36,7 @@ import { DmChatSharedProps, DmChatView } from './DmChatPanel';
 interface SessionFeedProps {
   session: SessionLog | null;
   sessions: SessionLog[];
+  characters?: CharacterSheet[];
   entities: Record<string, VaultEntity>;
   mapa: WorldMapGraph;
   onSelectEntity: (entityName: string) => void;
@@ -45,11 +48,15 @@ type SessionTab = 'feed' | 'discoveries' | 'map' | 'dm-chat';
 export const SessionFeed: React.FC<SessionFeedProps> = ({
   session,
   sessions,
+  characters = [],
   entities,
   mapa,
   onSelectEntity,
   dmChat,
 }) => {
+  const [lootBusy, setLootBusy] = useState(false);
+  const [claimTargetId, setClaimTargetId] = useState<string>('');
+  const [lootFeedback, setLootFeedback] = useState<string | null>(null);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<SessionTab>('feed');
   const [filterCategory, setFilterCategory] = useState<SessionLogCategory | 'ALL'>('ALL');
@@ -540,17 +547,110 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
         <div className="overflow-y-auto p-4 space-y-5 max-h-[calc(100vh-290px)]">
           {/* Botín y Recompensas */}
           <div className="rounded-xl parchment-card p-4 space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[#6b3b09] flex items-center gap-1.5">
-              <Package className="w-4 h-4 text-[#9c6318]" />
-              <span>Botín y Recompensas sin Repartir</span>
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#6b3b09] flex items-center gap-1.5">
+                <Package className="w-4 h-4 text-[#9c6318]" />
+                <span>Botín y Recompensas sin Repartir</span>
+              </h3>
 
-            <div className="flex items-center gap-2 text-xs bg-[#e2cca0]/80 px-3 py-2 rounded-lg border border-[#b89154]">
-              <Coins className="w-4 h-4 text-[#8c5a14] shrink-0" />
-              <span className="text-[#4a3525] font-semibold">Monedas:</span>
-              <span className="font-mono font-bold text-[#2b1e14]">
-                {displayedSession.discoveries.coins || '0 PO, 0 PP, 0 PC'}
-              </span>
+              {characters.length > 0 && (
+                <select
+                  value={claimTargetId || characters[0]?.id || ''}
+                  onChange={(e) => setClaimTargetId(e.target.value)}
+                  title="Personaje que recibe el botín reclamado"
+                  className="rounded-lg bg-[#fff8e6] border border-[#b89154] px-2 py-1 text-[11px] font-bold text-[#2b1e14] focus:outline-none"
+                >
+                  {characters.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      Para: {c.name.replace(/_/g, ' ')}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {lootFeedback && (
+              <p className="text-[11px] font-semibold text-[#114a2e] bg-[#1d6b45]/15 border border-[#1d6b45]/40 rounded-lg px-2.5 py-1.5">
+                {lootFeedback}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-[#e2cca0]/80 px-3 py-2 rounded-lg border border-[#b89154]">
+              <div className="flex items-center gap-2">
+                <Coins className="w-4 h-4 text-[#8c5a14] shrink-0" />
+                <span className="text-[#4a3525] font-semibold">Monedas:</span>
+                <span className="font-mono font-bold text-[#2b1e14]">
+                  {displayedSession.discoveries.coins || '0 PO, 0 PP, 0 PC'}
+                </span>
+              </div>
+
+              {characters.length > 0 &&
+                /\d+\s*(PC|PP|PE|PO|PPT)/i.test(displayedSession.discoveries.coins || '') && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={lootBusy}
+                      onClick={async () => {
+                        setLootBusy(true);
+                        setLootFeedback(null);
+                        try {
+                          const res = await fetch('/api/loot/distribute-coins', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              mode: 'equal',
+                              sessionId: displayedSession.id,
+                            }),
+                          });
+                          const data = await res.json().catch(() => ({}));
+                          if (res.ok) {
+                            setLootFeedback('Monedas repartidas equitativamente entre el grupo.');
+                          } else {
+                            setLootFeedback(data.error || 'No se pudieron repartir.');
+                          }
+                        } finally {
+                          setLootBusy(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg brass-btn text-[11px] font-bold disabled:opacity-40"
+                    >
+                      <HandCoins className="w-3 h-3" />
+                      <span>Repartir entre todos</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={lootBusy}
+                      onClick={async () => {
+                        const targetId = claimTargetId || characters[0]?.id;
+                        if (!targetId) return;
+                        setLootBusy(true);
+                        setLootFeedback(null);
+                        try {
+                          const res = await fetch('/api/loot/distribute-coins', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              mode: 'single',
+                              characterId: targetId,
+                              sessionId: displayedSession.id,
+                            }),
+                          });
+                          const data = await res.json().catch(() => ({}));
+                          if (res.ok) {
+                            setLootFeedback('Monedas asignadas al personaje seleccionado.');
+                          } else {
+                            setLootFeedback(data.error || 'No se pudieron asignar.');
+                          }
+                        } finally {
+                          setLootBusy(false);
+                        }
+                      }}
+                      className="px-2 py-1 rounded-lg brass-btn-dark text-[11px] font-semibold disabled:opacity-40"
+                    >
+                      Dar al PJ
+                    </button>
+                  </div>
+                )}
             </div>
 
             {displayedSession.discoveries.items.length === 0 ? (
@@ -562,13 +662,49 @@ export const SessionFeed: React.FC<SessionFeedProps> = ({
                 {displayedSession.discoveries.items.map((item, idx) => (
                   <li
                     key={idx}
-                    className="text-xs text-[#2b1e14] bg-[#f7ecd2] px-3 py-2 rounded-lg border border-[#c8a66a]"
+                    className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#2b1e14] bg-[#f7ecd2] px-3 py-2 rounded-lg border border-[#c8a66a]"
                   >
-                    <WikiText
-                      text={item}
-                      entities={entities}
-                      onSelectEntity={onSelectEntity}
-                    />
+                    <div className="min-w-0 flex-1">
+                      <WikiText
+                        text={item}
+                        entities={entities}
+                        onSelectEntity={onSelectEntity}
+                      />
+                    </div>
+                    {characters.length > 0 && !/ninguno|repartido/i.test(item) && (
+                      <button
+                        type="button"
+                        disabled={lootBusy}
+                        onClick={async () => {
+                          const targetId = claimTargetId || characters[0]?.id;
+                          if (!targetId) return;
+                          setLootBusy(true);
+                          setLootFeedback(null);
+                          try {
+                            const res = await fetch('/api/loot/claim-item', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                itemText: item,
+                                characterId: targetId,
+                                sessionId: displayedSession.id,
+                              }),
+                            });
+                            const data = await res.json().catch(() => ({}));
+                            if (res.ok) {
+                              setLootFeedback(`Objeto "${item}" enviado al inventario.`);
+                            } else {
+                              setLootFeedback(data.error || 'No se pudo reclamar el objeto.');
+                            }
+                          } finally {
+                            setLootBusy(false);
+                          }
+                        }}
+                        className="shrink-0 px-2.5 py-1 rounded-lg brass-btn text-[11px] font-bold disabled:opacity-40"
+                      >
+                        Reclamar
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

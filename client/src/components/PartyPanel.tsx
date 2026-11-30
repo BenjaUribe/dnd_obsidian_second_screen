@@ -23,11 +23,35 @@ import {
   ChevronUp,
   ChevronsDown,
   ChevronsUp,
+  ArrowLeftRight,
+  Pin,
+  Tent,
 } from 'lucide-react';
 import { CharacterSheet, VaultEntity } from '../types';
 import { WikiText } from './WikiText';
 import { getNextLevelXp, XP_THRESHOLDS } from '../data/dnd5eProgression';
 import { LevelUpModal } from './LevelUpModal';
+import { LootTradeModal } from './LootTradeModal';
+import { ConditionBadge } from './ConditionBadge';
+import { RestAssistantModal } from './RestAssistantModal';
+
+const MY_CHAR_STORAGE_KEY = 'dnd_hud_my_character_id';
+
+const QUICK_CONDITION_OPTIONS = [
+  'Concentración',
+  'Derribado',
+  'Envenenado',
+  'Aturdido',
+  'Agarrado',
+  'Apresado',
+  'Asustado',
+  'Hechizado',
+  'Incapacitado',
+  'Invisible',
+  'Paralizado',
+  'Cegado',
+  'Ensordecido',
+];
 
 interface PartyPanelProps {
   characters: CharacterSheet[];
@@ -36,6 +60,7 @@ interface PartyPanelProps {
   onSelectEntity: (entityName: string) => void;
   onSendPrompt?: (prompt: string, newSession?: boolean) => Promise<void> | void;
   isDmUnlocked?: boolean;
+  dmPin?: string;
   allowPlayerLevelUp?: boolean;
   onToggleAllowLevelUp?: () => void;
   onSubmitLevelUp?: (character: CharacterSheet, prompt: string) => Promise<void> | void;
@@ -101,6 +126,7 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
   onSelectEntity,
   onSendPrompt,
   isDmUnlocked = false,
+  dmPin = '',
   allowPlayerLevelUp = false,
   onToggleAllowLevelUp,
   onSubmitLevelUp,
@@ -114,6 +140,45 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
   const [quickRolls, setQuickRolls] = useState<Record<string, QuickStatRoll>>({});
   const [expandedTraits, setExpandedTraits] = useState<Record<string, boolean>>({});
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
+  const [isTradeOpen, setIsTradeOpen] = useState(false);
+  const [isRestOpen, setIsRestOpen] = useState(false);
+  const [myCharId, setMyCharId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(MY_CHAR_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const toggleMyChar = (e: React.MouseEvent, charId: string) => {
+    e.stopPropagation();
+    const next = myCharId === charId ? '' : charId;
+    setMyCharId(next);
+    try {
+      if (next) localStorage.setItem(MY_CHAR_STORAGE_KEY, next);
+      else localStorage.removeItem(MY_CHAR_STORAGE_KEY);
+    } catch {
+      // Ignorar
+    }
+  };
+
+  const sortedCharacters = [...characters].sort((a, b) => {
+    if (a.id === myCharId) return -1;
+    if (b.id === myCharId) return 1;
+    return 0;
+  });
+
+  const postMechanic = async (endpoint: string, body: Record<string, unknown>) => {
+    if (!isDmUnlocked) return;
+    await fetch(`/api/mechanics/${endpoint}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-dm-pin': dmPin,
+      },
+      body: JSON.stringify(body),
+    }).catch(() => {});
+  };
 
   const detailChar = characters.find((c) => c.id === detailCharId) || null;
   const levelUpChar = characters.find((c) => c.id === levelUpCharId) || null;
@@ -218,6 +283,28 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
             </h2>
           </div>
           <div className="flex items-center gap-1.5 flex-wrap justify-end">
+            {isDmUnlocked && characters.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setIsRestOpen(true)}
+                title="Asistente de Descanso Corto y Largo (0 tokens)"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg brass-btn-dark text-xs font-semibold transition-colors"
+              >
+                <Tent className="w-3.5 h-3.5 text-[#e0b861]" />
+                <span>Descansos</span>
+              </button>
+            )}
+            {characters.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => setIsTradeOpen(true)}
+                title="Comerciar monedas o ítems entre personajes"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg brass-btn-dark text-xs font-semibold transition-colors"
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5 text-[#e0b861]" />
+                <span>Comerciar</span>
+              </button>
+            )}
             {isDmUnlocked && onToggleAllowLevelUp && (
               <button
                 type="button"
@@ -269,7 +356,7 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            {characters.map((char) => {
+            {sortedCharacters.map((char) => {
               const hp = getHpStatus(char.hpCurrent, char.hpMax);
               const statKeys = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'] as const;
               const showDeathSaves =
@@ -297,7 +384,11 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                 <article
                   key={char.id}
                   onClick={() => openDetailModal(char.id, 'inventory')}
-                  className="cursor-pointer rounded-xl parchment-panel p-3.5 hover:ring-2 hover:ring-[#e0b861]/70 transition-all group"
+                  className={`cursor-pointer rounded-xl parchment-panel p-3.5 hover:ring-2 hover:ring-[#e0b861]/70 transition-all group ${
+                    myCharId === char.id
+                      ? 'ring-2 ring-[#e0b861] shadow-[0_0_22px_rgba(224,184,97,0.35)]'
+                      : ''
+                  }`}
                 >
                   {/* Cabecera del PJ con Retrato */}
                   <div className="flex items-start justify-between gap-2 mb-2.5">
@@ -308,10 +399,39 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                           <h3 className="font-display text-base font-extrabold text-[#3d1611] group-hover:text-[#7a1e1e] transition-colors truncate">
                             {char.name.replace(/_/g, ' ')}
                           </h3>
-                          {/* Indicador de Inspiración Heroica */}
-                          <span
+                          <button
+                            type="button"
+                            onClick={(e) => toggleMyChar(e, char.id)}
                             title={
-                              char.heroicInspiration
+                              myCharId === char.id
+                                ? 'Quitar de Mi Personaje'
+                                : 'Fijar como Mi Personaje'
+                            }
+                            className={`p-0.5 rounded transition-colors shrink-0 ${
+                              myCharId === char.id
+                                ? 'text-[#7a1e1e]'
+                                : 'text-[#8c6223]/60 hover:text-[#7a1e1e]'
+                            }`}
+                          >
+                            <Pin
+                              className={`w-3.5 h-3.5 ${
+                                myCharId === char.id ? 'fill-[#7a1e1e]' : ''
+                              }`}
+                            />
+                          </button>
+                          {/* Indicador de Inspiración Heroica (clickeable para DM) */}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (isDmUnlocked) {
+                                postMechanic('inspiration', { characterId: char.id });
+                              }
+                            }}
+                            title={
+                              isDmUnlocked
+                                ? 'Clic para alternar Inspiración Heroica'
+                                : char.heroicInspiration
                                 ? 'Inspiración Heroica disponible'
                                 : 'Sin Inspiración Heroica'
                             }
@@ -319,14 +439,14 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                               char.heroicInspiration
                                 ? 'bg-[#e0b861] text-[#2b1e14] border-[#7a4b10] shadow-sm'
                                 : 'bg-[#d8c194]/60 text-[#6d4f33] border-[#a88248]'
-                            }`}
+                            } ${isDmUnlocked ? 'cursor-pointer hover:scale-110 transition-transform' : 'cursor-default'}`}
                           >
                             <Star
                               className={`w-3 h-3 ${
                                 char.heroicInspiration ? 'fill-[#7a1e1e] text-[#7a1e1e]' : ''
                               }`}
                             />
-                          </span>
+                          </button>
                         </div>
                         <p className="text-xs text-[#4a3525] font-semibold mt-0.5 truncate">
                           {char.race} •{' '}
@@ -406,9 +526,87 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                       />
                     </div>
 
+                    {/* Controles instantáneos de HP (solo DM, 0 tokens) */}
+                    {isDmUnlocked && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="mt-2 flex items-center justify-between gap-1.5"
+                      >
+                        <div className="flex items-center gap-1">
+                          {[-5, -1, 1, 5].map((delta) => (
+                            <button
+                              key={delta}
+                              type="button"
+                              onClick={() =>
+                                postMechanic('hp', { characterId: char.id, delta })
+                              }
+                              title={`Ajustar HP en ${delta > 0 ? `+${delta}` : delta}`}
+                              className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold border transition-colors ${
+                                delta < 0
+                                  ? 'bg-[#4f1919] hover:bg-[#6e2323] text-[#fecaca] border-[#b43c3c]/60'
+                                  : 'bg-[#173d27] hover:bg-[#1f5435] text-[#a7f3c4] border-[#3d945f]/60'
+                              }`}
+                            >
+                              {delta > 0 ? `+${delta}` : delta}
+                            </button>
+                          ))}
+                        </div>
+
+                        <select
+                          value=""
+                          onChange={(e) => {
+                            const cond = e.target.value;
+                            if (cond) {
+                              postMechanic('condition', {
+                                characterId: char.id,
+                                condition: cond,
+                                active: true,
+                              });
+                            }
+                          }}
+                          title="Aplicar estado rápido al personaje"
+                          className="rounded bg-[#140d09] border border-[#8c6223]/60 px-1.5 py-0.5 text-[10px] font-semibold text-[#f3d99d] focus:outline-none"
+                        >
+                          <option value="">+ Estado</option>
+                          {QUICK_CONDITION_OPTIONS.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {/* Estados activos con Tooltips 5e */}
+                    {char.conditions.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {char.conditions.map((cond, cIdx) => (
+                          <ConditionBadge
+                            key={cIdx}
+                            condition={cond}
+                            conditionsMap={conditionsMap}
+                            variant="dark"
+                            onRemove={
+                              isDmUnlocked
+                                ? () =>
+                                    postMechanic('condition', {
+                                      characterId: char.id,
+                                      condition: cond,
+                                      active: false,
+                                    })
+                                : undefined
+                            }
+                          />
+                        ))}
+                      </div>
+                    )}
+
                     {/* Salvaciones contra Muerte: SOLO visibles cuando HP <= 0 o hay marcas activas */}
                     {showDeathSaves && (
-                      <div className="mt-2.5 p-2 rounded-lg bg-rose-950/40 border border-rose-500/40 flex items-center justify-between text-xs">
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="mt-2.5 p-2 rounded-lg bg-rose-950/40 border border-rose-500/40 flex items-center justify-between text-xs"
+                      >
                         <span className="text-rose-200 font-bold flex items-center gap-1.5">
                           <AlertTriangle className="w-3.5 h-3.5 text-rose-400 animate-pulse" />
                           <span>Salv. Muerte:</span>
@@ -416,29 +614,57 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                         <div className="flex items-center gap-3.5">
                           <div className="flex items-center gap-1.5" title="Éxitos">
                             <span className="text-[11px] text-emerald-300 font-semibold">Éx:</span>
-                            {[0, 1, 2].map((i) => (
-                              <span
-                                key={`s-${i}`}
-                                className={`w-3 h-3 rounded-full border ${
-                                  i < char.deathSaves.successes
-                                    ? 'bg-emerald-500 border-emerald-200 shadow-[0_0_8px_rgba(16,185,129,0.8)]'
-                                    : 'bg-slate-900 border-slate-600'
-                                }`}
-                              />
-                            ))}
+                            {[0, 1, 2].map((i) => {
+                              const nextCount =
+                                i + 1 === char.deathSaves.successes ? i : i + 1;
+                              return (
+                                <button
+                                  key={`s-${i}`}
+                                  type="button"
+                                  disabled={!isDmUnlocked}
+                                  onClick={() =>
+                                    postMechanic('death-saves', {
+                                      characterId: char.id,
+                                      successes: nextCount,
+                                    })
+                                  }
+                                  className={`w-3 h-3 rounded-full border transition-transform ${
+                                    isDmUnlocked ? 'hover:scale-125 cursor-pointer' : 'cursor-default'
+                                  } ${
+                                    i < char.deathSaves.successes
+                                      ? 'bg-emerald-500 border-emerald-200 shadow-[0_0_8px_rgba(16,185,129,0.8)]'
+                                      : 'bg-slate-900 border-slate-600'
+                                  }`}
+                                />
+                              );
+                            })}
                           </div>
                           <div className="flex items-center gap-1.5" title="Fallos">
                             <span className="text-[11px] text-rose-300 font-semibold">Fa:</span>
-                            {[0, 1, 2].map((i) => (
-                              <span
-                                key={`f-${i}`}
-                                className={`w-3 h-3 rounded-full border ${
-                                  i < char.deathSaves.failures
-                                    ? 'bg-rose-500 border-rose-200 shadow-[0_0_8px_rgba(244,63,94,0.8)]'
-                                    : 'bg-slate-900 border-slate-600'
-                                }`}
-                              />
-                            ))}
+                            {[0, 1, 2].map((i) => {
+                              const nextCount =
+                                i + 1 === char.deathSaves.failures ? i : i + 1;
+                              return (
+                                <button
+                                  key={`f-${i}`}
+                                  type="button"
+                                  disabled={!isDmUnlocked}
+                                  onClick={() =>
+                                    postMechanic('death-saves', {
+                                      characterId: char.id,
+                                      failures: nextCount,
+                                    })
+                                  }
+                                  className={`w-3 h-3 rounded-full border transition-transform ${
+                                    isDmUnlocked ? 'hover:scale-125 cursor-pointer' : 'cursor-default'
+                                  } ${
+                                    i < char.deathSaves.failures
+                                      ? 'bg-rose-500 border-rose-200 shadow-[0_0_8px_rgba(244,63,94,0.8)]'
+                                      : 'bg-slate-900 border-slate-600'
+                                  }`}
+                                />
+                              );
+                            })}
                           </div>
                         </div>
                       </div>
@@ -1026,16 +1252,40 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
                                       {available} / {slot.total}
                                     </div>
                                     <div className="flex justify-center gap-1">
-                                      {Array.from({ length: slot.total }).map((_, i) => (
-                                        <span
-                                          key={i}
-                                          className={`w-2.5 h-2.5 rounded-full ${
-                                            i < available
-                                              ? 'bg-sky-400 shadow-[0_0_6px_rgba(56,189,248,0.6)]'
-                                              : 'bg-slate-800 border border-slate-700'
-                                          }`}
-                                        />
-                                      ))}
+                                      {Array.from({ length: slot.total }).map((_, i) => {
+                                        const isAvailable = i < available;
+                                        const nextExpended = isAvailable
+                                          ? Math.min(slot.total, slot.expended + 1)
+                                          : Math.max(0, slot.expended - 1);
+                                        return (
+                                          <button
+                                            key={i}
+                                            type="button"
+                                            disabled={!isDmUnlocked}
+                                            onClick={() =>
+                                              postMechanic('spell-slot', {
+                                                characterId: detailChar.id,
+                                                level: slot.level,
+                                                expended: nextExpended,
+                                              })
+                                            }
+                                            title={
+                                              isDmUnlocked
+                                                ? isAvailable
+                                                  ? 'Clic para gastar espacio de conjuro'
+                                                  : 'Clic para recuperar espacio de conjuro'
+                                                : undefined
+                                            }
+                                            className={`w-3 h-3 rounded-full transition-transform ${
+                                              isDmUnlocked ? 'hover:scale-125 cursor-pointer' : 'cursor-default'
+                                            } ${
+                                              isAvailable
+                                                ? 'bg-sky-400 shadow-[0_0_6px_rgba(56,189,248,0.6)]'
+                                                : 'bg-slate-800 border border-slate-700'
+                                            }`}
+                                          />
+                                        );
+                                      })}
                                     </div>
                                   </div>
                                 );
@@ -1160,6 +1410,22 @@ export const PartyPanel: React.FC<PartyPanelProps> = ({
               onSendPrompt(prompt, false);
             }
           }}
+        />
+      )}
+
+      {isTradeOpen && (
+        <LootTradeModal
+          characters={characters}
+          onClose={() => setIsTradeOpen(false)}
+          onTradeComplete={() => {}}
+        />
+      )}
+
+      {isRestOpen && (
+        <RestAssistantModal
+          characters={characters}
+          dmPin={dmPin}
+          onClose={() => setIsRestOpen(false)}
         />
       )}
     </>
@@ -1600,14 +1866,12 @@ export const CharactersView: React.FC<CharactersViewProps> = ({
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {selectedChar.conditions.map((cond, idx) => (
-                    <span
+                    <ConditionBadge
                       key={idx}
-                      title={conditionsMap[cond.toLowerCase()] || cond}
-                      className="px-2 py-1 rounded-lg text-xs font-bold bg-[#8b1e1e] border border-[#5c1916] text-[#fff1cf]"
-                    >
-                      <AlertTriangle className="w-3 h-3 inline mr-1 text-[#f0cb75]" />
-                      {cond}
-                    </span>
+                      condition={cond}
+                      conditionsMap={conditionsMap}
+                      variant="parchment"
+                    />
                   ))}
                 </div>
               </div>
