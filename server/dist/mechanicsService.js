@@ -270,11 +270,12 @@ function resolveSkillOrAbilityModifier(char, skillOrAbility) {
     }
     // 2. Buscar coincidencia en la lista de habilidades de la ficha (ej. "Percepción +5", "Sigilo +4")
     for (const sk of char.skills) {
-        const skNorm = normalizeToken(sk);
-        const labelPart = skNorm.split(/[+-]/)[0].trim();
+        const skClean = sk.replace(/\u2212/g, '-');
+        const skNorm = normalizeToken(skClean);
+        const labelPart = skNorm.split(/[:+-]/)[0].trim();
         if (labelPart &&
             (norm.includes(labelPart) || labelPart.includes(norm))) {
-            const numMatch = sk.match(/([+-]\s*\d+)/);
+            const numMatch = skClean.match(/([+-]\s*\d+)/);
             if (numMatch) {
                 return parseInt(numMatch[1].replace(/\s+/g, ''), 10);
             }

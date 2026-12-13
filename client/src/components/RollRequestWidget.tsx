@@ -326,7 +326,7 @@ const PendingRollCard: React.FC<{
       </div>
 
       {/* Pestañas de Camino: Digital vs Manual (Dados físicos) */}
-      <div className="grid grid-cols-2 gap-2 pt-1">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
         <button
           type="button"
           onClick={() => {

@@ -223,6 +223,24 @@ function pushRollRequest(reqItem) {
     }
     return true;
 }
+function isNonD20RollText(skillOrAbility, contextSlice = '') {
+    const normSkill = normalizeLookup(skillOrAbility);
+    const normCtx = normalizeLookup(contextSlice);
+    // Si menciona explícitamente 1d20, prueba, salvación o ataque para impactar, sí es d20
+    const explicitlyD20 = /\b1?d20\b/i.test(normSkill) ||
+        /\b(prueba|salvacion|impactar|iniciativa)\b/i.test(normSkill);
+    // Detectar si pide daño, curación o un dado distinto de d20 (1d4, 1d6, 1d8, 2d6, 1d10, 1d12)
+    const mentionsDamageOrHeal = /\b(dano|daño|curacion|curación|sanacion|sanación|golpe de dano)\b/i.test(normSkill);
+    const mentionsOtherDie = /\b\d*d(?:4|6|8|10|12)\b/i.test(normSkill);
+    const ctxOnlyOtherDie = /\b\d*d(?:4|6|8|10|12)\b/i.test(normCtx) && !/\b1?d20\b/i.test(normCtx);
+    if (mentionsDamageOrHeal || mentionsOtherDie) {
+        return !explicitlyD20;
+    }
+    if (ctxOnlyOtherDie && normSkill.includes('ataque')) {
+        return false;
+    }
+    return ctxOnlyOtherDie && !explicitlyD20;
+}
 /**
  * Detecta etiquetas `[[TIRADA: Habilidad | CD 15 | Personaje]]` o bloques clásicos `🎲 **Tirada requerida ([[PJ]]):**`
  */
@@ -238,10 +256,18 @@ function extractRollRequestsFromDmText(fullText) {
         const dcRaw = match[2].trim();
         const charRaw = match[3].trim();
         const modeRaw = (match[4] || '').trim();
+        const surrounding = fullText.slice(Math.max(0, match.index - 180), Math.min(fullText.length, match.index + 120));
+        if (isNonD20RollText(skillRaw, surrounding))
+            continue;
         const char = findCharacterByHint(charRaw);
         if (!char)
             continue;
-        const modifier = (0, mechanicsService_1.resolveSkillOrAbilityModifier)(char, skillRaw);
+        const sheetMod = (0, mechanicsService_1.resolveSkillOrAbilityModifier)(char, skillRaw);
+        // Si el texto inmediato de agy incluye explícitamente "1d20 + 5" o "1d20 - 1", usarlo como verificación
+        const explicitD20Match = surrounding.match(/1d20\s*([+\-\u2212]\s*\d+)/i);
+        const modifier = explicitD20Match
+            ? parseInt(explicitD20Match[1].replace('\u2212', '-').replace(/\s+/g, ''), 10)
+            : sheetMod;
         const reqItem = {
             id: `roll-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             characterId: char.id,
@@ -249,7 +275,7 @@ function extractRollRequestsFromDmText(fullText) {
             skillOrAbility: skillRaw,
             modifier,
             dc: parseDcValue(dcRaw),
-            mode: parseAdvantageMode(modeRaw || fullText),
+            mode: parseAdvantageMode(modeRaw || surrounding),
             source: 'agy',
             status: 'pending',
             createdAt: nowTimeLabel(),
@@ -264,18 +290,20 @@ function extractRollRequestsFromDmText(fullText) {
     // 🎲 **Tirada requerida ([[Nombre_PJ]]):** Lanza **1d20 + 5** (*Percepción*)
     // 🎲 **Salvación de Destreza ([[Nombre_PJ]]):** Lanza **1d20 + 4**
     // 🎲 **Ataque ([[Nombre_PJ]]):** Lanza **1d20 + 4**
-    const fallbackRegex = /🎲\s*\*\*(Tirada requerida|Salvaci[oó]n de [^*(\n]+|Ataque)\s*\(\[\[?([^)\]]+)\]\]?\):\*\*[^\n]*1d20\s*([+-]\s*\d+)?[^\n]*?(?:\(\*([^*)\n]+)\*\))?/gi;
+    const fallbackRegex = /🎲\s*\*\*(Tirada requerida|Salvaci[oó]n de [^*(\n]+|Ataque)\s*\(\[\[?([^)\]]+)\]\]?\):\*\*[^\n]*1d20\s*([+\-\u2212]\s*\d+)?[^\n]*?(?:\(\*([^*)\n]+)\*\))?/gi;
     while ((match = fallbackRegex.exec(fullText)) !== null) {
         const kindRaw = match[1].trim();
         const charRaw = match[2].trim();
         const explicitModRaw = (match[3] || '').trim();
         const parenSkillRaw = (match[4] || '').trim();
+        const skillOrAbility = parenSkillRaw || kindRaw;
+        if (isNonD20RollText(skillOrAbility))
+            continue;
         const char = findCharacterByHint(charRaw);
         if (!char)
             continue;
-        const skillOrAbility = parenSkillRaw || kindRaw;
         const explicitMod = explicitModRaw
-            ? parseInt(explicitModRaw.replace(/\s+/g, ''), 10)
+            ? parseInt(explicitModRaw.replace('\u2212', '-').replace(/\s+/g, ''), 10)
             : NaN;
         const modifier = Number.isFinite(explicitMod)
             ? explicitMod

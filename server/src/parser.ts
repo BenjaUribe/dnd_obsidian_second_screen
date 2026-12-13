@@ -132,6 +132,8 @@ function parseAttributes(
   };
 
   const result: Partial<CharacterAttributes> = {};
+  const statsSection =
+    extractMarkdownSection(content, /Caracter[ií]sticas/i) || '';
 
   for (const stat of keys) {
     let score: number | null = null;
@@ -152,17 +154,18 @@ function parseAttributes(
       }
     }
 
-    // 2. Buscar en el cuerpo con regex tolerante: Ej. "STR 16 (+3)" o "STR: 16"
+    // 2. Buscar en la sección de Características primero, o en el cuerpo excluyendo notas de CA `*(...)*`
     const aliasPattern = spanishAliases[stat].join('|');
     const regex = new RegExp(
-      `\\b(?:${aliasPattern})\\b\\s*:?\\s*(\\d{1,2})(?:\\s*\\(\\s*([+-]?\\d+)\\s*\\))?`,
+      `\\b(?:${aliasPattern})\\b\\s*:?\\s*(\\d{1,2})(?:\\s*\\(\\s*([+\\-\u2212]?\\d+)\\s*\\))?`,
       'i'
     );
-    const match = content.match(regex);
+    const searchPool = statsSection || content.replace(/\*\([^)]*\)\*/g, '');
+    const match = searchPool.match(regex) || content.replace(/\*\([^)]*\)\*/g, '').match(regex);
     if (match) {
       score = parseInt(match[1], 10);
       if (match[2] !== undefined) {
-        modifier = parseInt(match[2], 10);
+        modifier = parseInt(match[2].replace('\u2212', '-'), 10);
       }
     }
 
@@ -647,12 +650,63 @@ export function parseCharacterFile(filePath: string): CharacterSheet {
   }
 
   const attributes = parseAttributes(content, fm);
-  const savingThrows = splitListItems(
+  let savingThrows = splitListItems(
     extractBulletField(content, ['Tiradas de Salvación', 'Salvaciones'])
   );
-  const skills = splitListItems(
+  let skills = splitListItems(
     extractBulletField(content, ['Habilidades clave', 'Habilidades'])
   );
+
+  // Si la ficha usa la sección estructurada `## 📊 Características, Salvaciones y Habilidades`
+  if (savingThrows.length === 0 || skills.length === 0) {
+    const statsSec = extractMarkdownSection(content, /Caracter[ií]sticas/i);
+    if (statsSec) {
+      const parsedSaves: string[] = [];
+      const parsedSkills: string[] = [];
+      let currentStatLabel = '';
+
+      for (const line of statsSec.split(/\r?\n/)) {
+        const headingMatch = line.match(
+          /^###\s+.*?\b(Fuerza|Destreza|Constituci[oó]n|Inteligencia|Sabidur[ií]a|Carisma)\b/i
+        );
+        if (headingMatch) {
+          currentStatLabel = headingMatch[1];
+          continue;
+        }
+
+        const bulletMatch = line.match(
+          /^\s*[-*]\s+\[(?:[ xXeE])\]\s+(.+)$/
+        );
+        if (!bulletMatch) continue;
+        const cleanItem = bulletMatch[1]
+          .replace(/\*\([^)]*\)\*/g, '')
+          .replace(/\*\*/g, '')
+          .replace(/\u2212/g, '-')
+          .trim();
+
+        if (/Tirada de Salvaci[oó]n/i.test(cleanItem)) {
+          const valMatch = cleanItem.match(/([+-]?\d+)/);
+          if (valMatch && currentStatLabel) {
+            const num = parseInt(valMatch[1], 10);
+            parsedSaves.push(`${currentStatLabel} ${num >= 0 ? `+${num}` : num}`);
+          }
+        } else {
+          const skMatch = cleanItem.match(/^([^:]+):\s*([+-]?\d+)/);
+          if (skMatch) {
+            const num = parseInt(skMatch[2], 10);
+            parsedSkills.push(`${skMatch[1].trim()} ${num >= 0 ? `+${num}` : num}`);
+          }
+        }
+      }
+
+      if (savingThrows.length === 0 && parsedSaves.length > 0) {
+        savingThrows = parsedSaves;
+      }
+      if (skills.length === 0 && parsedSkills.length > 0) {
+        skills = parsedSkills;
+      }
+    }
+  }
 
   // Ataques desde viñeta o tabla `## ⚔️ Armas y Trucos de Daño`
   const bulletAttacks = splitListItems(
